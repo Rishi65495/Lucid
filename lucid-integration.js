@@ -103,6 +103,12 @@ window.invokeLucidAgentLocalFirst = async function(body){
   try{
     const prepared=await window.invokeLucidFunction('lucid-agent-context',payload);
     if(!prepared||!prepared.prompt)throw new Error('Supabase did not return learner context.');
+    // Progress summaries are rendered from authenticated database aggregates,
+    // not paraphrased by a small local model that could invent or duplicate metrics.
+    const progressSummaryRequest=/\b(progress report|progress summary|my progress|how am i doing|progress so far|summari[sz]e my progress|summary of my progress)\b/i.test(String(payload.request||''));
+    if(progressSummaryRequest&&prepared.progress_report){
+      return {ok:true,action:payload.action||'home_chat',text:prepared.progress_report,result:{text:prepared.progress_report},provider:'supabase-progress-snapshot',model:'deterministic'};
+    }
     let {data:{session},error}=await lucidSupabase.auth.getSession();
     if(error||!session?.access_token)throw new Error('Please sign in again to use local AI.');
     const response=await fetch('http://127.0.0.1:3210/chat',{

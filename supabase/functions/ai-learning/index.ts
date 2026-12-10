@@ -4,7 +4,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 const cors={ "Access-Control-Allow-Origin":"*", "Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods":"POST, OPTIONS", "Content-Type":"application/json" };
 const MODEL=Deno.env.get("GEMINI_MODEL")||"gemini-2.5-flash";
 // Continue to fallback models when a configured model name is no longer available.
-const MODEL_FALLBACKS=[...new Set([MODEL,"gemini-2.5-flash","gemini-2.5-flash-lite"])];
+const MODEL_FALLBACKS=[...new Set([MODEL,"gemini-2.5-flash-lite"])];
 const KEY=Deno.env.get("GEMINI_API_KEY")||"";
 const shapes:any={
  quiz:{questions:[{prompt:"",type:"mcq",options:["","","",""],answer_index:0,explanation:"",concept_key:""}]},
@@ -20,7 +20,7 @@ const shapes:any={
 async function gemini(prompt:string,maxOutputTokens=2500){
  let lastError="Gemini API error",lastStatus=503;
  for(const model of MODEL_FALLBACKS){
-  for(let attempt=0;attempt<2;attempt++){
+  for(let attempt=0;attempt<1;attempt++){
    const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),22000);
    try{
     const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{

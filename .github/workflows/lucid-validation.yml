@@ -56,6 +56,8 @@ jobs:
           assert "startLucidVideoSession" in integration and "video_sessions" in integration, "Video watch tracking is missing."
           assert "This video has no saved transcript" in integration, "Missing-transcript guard is missing."
           assert "fetchAllRows" in progress_context and "learning_journeys_total" in progress_context, "Progress context must aggregate all learning journeys."
+          assert "buildProgressReport" in progress_context and "progress_report" in progress_context, "Deterministic progress report is missing."
+          assert "supabase-progress-snapshot" in integration, "Progress summary must use the database-backed report instead of model paraphrasing."
           assert "scored_quiz_attempts" in progress_context and "quiz_score_points_possible" in progress_context, "Quiz accuracy denominator is missing."
           assert "Never infer a journey total from the quiz-library count" in progress_context, "Progress prompt must distinguish quiz library from learning journeys."
           assert "fetchAllRows" in cloud_agent and "progress_summary" in cloud_agent, "Cloud fallback must use authoritative progress aggregates."

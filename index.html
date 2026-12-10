@@ -2082,25 +2082,21 @@ function retryLucidQuiz(){
 }
 window.retryLucidQuiz=retryLucidQuiz;
 async function skipQuiz() {
-  if(!quizBank.length)return;
-  const question=quizBank[currentQuizIdx];
-  state.quizTotal++;
-  const result=document.getElementById('quizResult');
+  if(!quizBank.length||window.currentQuizAnswerSaved)return;
+  const question=quizBank[currentQuizIdx],result=document.getElementById('quizResult'),next=document.getElementById('nextQBtn');
   try{
-    if(typeof window.recordLucidQuizAnswer==='function'&&window.currentGeneratedQuizId){
-      await window.recordLucidQuizAnswer({question:question.q,selectedOption:'',correctOption:question.opts[question.ans],correct:false,skipped:true,quizIndex:currentQuizIdx,totalQuestions:quizBank.length,quizId:window.currentGeneratedQuizId,scoreAfter:state.quizCorrect,explanation:question.explanation||''});
-    }
+    const saved=await window.recordLucidQuizAnswer({question:question.q,selectedOption:'',correctOption:question.opts[question.ans],correct:false,skipped:true,quizIndex:currentQuizIdx,totalQuestions:quizBank.length,quizId:window.currentGeneratedQuizId,explanation:question.explanation||''});
+    window.currentQuizAnswerSaved=true;(window.currentQuizAnswers||(window.currentQuizAnswers={}))[currentQuizIdx]={selectedOption:'',isCorrect:false,skipped:true};
+    document.getElementById('quizScore').textContent=(saved.answeredCount||Object.keys(window.currentQuizAnswers).length)+'/'+quizBank.length;
+    const scoreLabel=document.getElementById('quizScoreLabel');if(scoreLabel)scoreLabel.textContent='answers saved';
+    result.style.color='var(--muted)';result.textContent='Question skipped and saved. '+(currentQuizIdx+1>=quizBank.length?'Submit your quiz to see your result.':'Continue to the next question.');
+    if(currentQuizIdx+1>=quizBank.length){next.textContent='Submit quiz';next.style.display='inline-block';next.disabled=false;}
+    else{currentQuizIdx++;loadQuiz(currentQuizIdx);}
+    showToast('Question skipped and recorded.','↷');
   }catch(error){
     window.currentQuizPersistenceError=error.message;
     if(result){result.style.color='var(--danger)';result.textContent='Skip could not be saved: '+error.message;}
   }
-  const pct=state.quizTotal?Math.round(state.quizCorrect/state.quizTotal*100):0;
-  document.getElementById('quizScore').textContent=state.quizCorrect+'/'+state.quizTotal;
-  document.getElementById('quizScoreBar').style.width=pct+'%';
-  document.getElementById('accuracyBar').style.width=pct+'%';
-  document.getElementById('accuracyPct').textContent=pct+'%';
-  if(currentQuizIdx+1>=quizBank.length){nextQuestion();return;}
-  currentQuizIdx++;loadQuiz(currentQuizIdx);showToast('Question skipped and recorded.','↷');
 }
 
 async function generateAIQuiz() {
@@ -2176,7 +2172,7 @@ function renderLucidQuizBatches(){
 function startLucidQuizBatch(index){
   const batch=(window.currentQuizBatches||[])[index];if(!batch)return;
   window.activeLucidQuizBatch=index;window.currentGeneratedQuizId=batch.quizId;window.currentGeneratedQuestionIds=batch.questionIds;window.currentGeneratedConceptIds=batch.conceptIds;
-  window.currentQuizAttemptId=null;window.currentQuizSourceId=batch.resourceId||null;window.currentQuizSourceIds=batch.resourceId?[batch.resourceId]:[];window.currentQuizCatalogueId=null;
+  window.currentQuizAttemptId=null;window.currentQuizAttemptKey=null;window.currentQuizAnswers={};window.currentQuizSourceId=batch.resourceId||null;window.currentQuizSourceIds=batch.resourceId?[batch.resourceId]:[];window.currentQuizCatalogueId=null;
   quizBank.length=0;quizBank.push(...batch.questions);currentQuizIdx=0;state.quizCorrect=0;state.quizTotal=0;
   const label=document.getElementById('quizSourceLabel');if(label)label.textContent=batch.sourceTitle+' · Batch '+batch.number;
   const report=document.getElementById('quizReportCard');if(report){report.hidden=true;report.innerHTML='';}

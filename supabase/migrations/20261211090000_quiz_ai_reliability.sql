@@ -71,8 +71,10 @@ begin
     exception when others then
       raise exception 'Question % has an invalid answer index',v_order+1;
     end;
-    if v_prompt='' or coalesce(jsonb_typeof(v_options),'') <> 'array'
-      or jsonb_array_length(v_options)<2 or jsonb_array_length(v_options)>6
+    if v_prompt='' or coalesce(jsonb_typeof(v_options),'') <> 'array' or v_answer_index is null then
+      raise exception 'Question % failed validation',v_order+1;
+    end if;
+    if jsonb_array_length(v_options)<2 or jsonb_array_length(v_options)>6
       or v_answer_index<0 or v_answer_index>=jsonb_array_length(v_options)
       or exists(select 1 from jsonb_array_elements_text(v_options) as opt(value) where trim(value)='') then
       raise exception 'Question % failed validation',v_order+1;

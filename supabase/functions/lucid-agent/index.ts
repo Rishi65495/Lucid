@@ -29,6 +29,17 @@ const toolDefs=[
 
 function clean(s){return (s||"").replace(/^\`\`\`(?:json)?/i,"").replace(/\`\`\`$/,"").trim();}
 function safeParse(s){try{return JSON.parse(clean(s))}catch{return null}}
+async function fetchAllRows(buildQuery,pageSize=500){
+ const rows=[];let expectedCount=null;
+ for(let from=0;;from+=pageSize){
+  const {data,error,count}=await buildQuery().range(from,from+pageSize-1);
+  if(error)throw error;
+  if(expectedCount===null&&typeof count==="number")expectedCount=count;
+  const page=data||[];rows.push(...page);
+  if(page.length<pageSize||(expectedCount!==null&&rows.length>=expectedCount))break;
+ }
+ return {data:rows,count:expectedCount??rows.length};
+}
 
 async function gemini(contents,availableTools=toolDefs){
  const body={contents,generationConfig:{maxOutputTokens:2500},...(availableTools.length?{tools:[{functionDeclarations:availableTools}]}:{})};
@@ -55,10 +66,10 @@ async function toolExec(sb,userId,name,args){
    sb.from("profiles").select("display_name,coaching_mode,weekly_goal,visibility,theme,reduced_motion,availability,energy_default").eq("id",userId).maybeSingle(),
    sb.from("concept_mastery").select("mastery,exposure,understanding,recall,application,concepts(title,normalized_key)").eq("user_id",userId).order("mastery",{ascending:true}).limit(25),
    sb.from("learning_goals").select("*").eq("owner_id",userId).eq("status","active").order("deadline",{ascending:true}).limit(12),
-   sb.from("learning_journeys").select("*,lucid_resources(title,type,source_url)").eq("owner_id",userId).order("last_activity_at",{ascending:false}).limit(12),
+   fetchAllRows(()=>sb.from("learning_journeys").select("completion,exposure,understanding,recall,application,last_activity_at,resource_id,catalogue_id,lucid_resources(title,type,source_url)",{count:"exact"}).eq("owner_id",userId).order("last_activity_at",{ascending:false})),
    sb.from("learning_annotations").select("annotation_type,color,body,timestamp_seconds,resource_id,created_at").eq("user_id",userId).order("created_at",{ascending:false}).limit(40),
    sb.from("learning_events").select("event_type,occurred_at,payload,resource_id,catalogue_id").eq("user_id",userId).order("occurred_at",{ascending:false}).limit(60),
-   sb.from("quiz_attempts").select("quiz_id,score,max_score,completed_at,skipped,quizzes(title,quiz_type)").eq("user_id",userId).order("completed_at",{ascending:false}).limit(20),
+   fetchAllRows(()=>sb.from("quiz_attempts").select("quiz_id,score,max_score,completed_at,skipped,quizzes(title,quiz_type)",{count:"exact"}).eq("user_id",userId).not("completed_at","is",null).or("skipped.is.false,skipped.is.null").order("completed_at",{ascending:false})),
    rid?sb.from("resource_sections").select("title,order_index,start_page,end_page").eq("resource_id",rid).order("order_index").limit(50):Promise.resolve({data:[]})
   ]);
   let resource=null,pages=[];
@@ -71,7 +82,24 @@ async function toolExec(sb,userId,name,args){
     if(pg.data)pages=[pg.data];
    }
   }
-  return {profile:p.data||{},resource,catalogue_id:cid,page_number:page,nearby_sections:secs.data||[],selected_page:pages,mastery:m.data||[],goals:g.data||[],journeys:j.data||[],annotations:a.data||[],quiz_history:r.data||[],recent_events:e.data||[]};
+  const journeys=j.data||[],attempts=r.data||[];
+  const scored=attempts.filter((x:any)=>x.score!==null&&x.score!==undefined&&Number.isFinite(Number(x.score))&&Number(x.max_score)>0);
+  const earned=scored.reduce((sum:number,x:any)=>sum+Number(x.score),0);
+  const possible=scored.reduce((sum:number,x:any)=>sum+Number(x.max_score),0);
+  const measured=journeys.filter((x:any)=>x.completion!==null&&x.completion!==undefined&&Number.isFinite(Number(x.completion)));
+  const completed=measured.filter((x:any)=>Number(x.completion)>=100).length;
+  const progress_summary={
+   learning_journeys_total:j.count??journeys.length,
+   learning_journeys_with_completion_data:measured.length,
+   learning_journeys_completed:completed,
+   average_journey_completion_percent:measured.length?Math.round(measured.reduce((sum:number,x:any)=>sum+Number(x.completion),0)/measured.length):null,
+   completed_non_skipped_quiz_attempts:r.count??attempts.length,
+   scored_quiz_attempts:scored.length,
+   quiz_accuracy_percent:possible>0?Math.round(earned/possible*100):null,
+   quiz_score_points_earned:possible>0?earned:null,
+   quiz_score_points_possible:possible>0?possible:null
+  };
+  return {profile:p.data||{},resource,catalogue_id:cid,page_number:page,nearby_sections:secs.data||[],selected_page:pages,mastery:m.data||[],goals:g.data||[],progress_summary,journeys:journeys.slice(0,12),annotations:a.data||[],quiz_history:attempts.slice(0,8),recent_events:e.data||[]};
  }
  if(name==="search_resource"){
   const needle=String(args.query||"").slice(0,120);

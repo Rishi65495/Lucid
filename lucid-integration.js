@@ -66,7 +66,7 @@ window.callLucidLocalQuiz = async function(request,context){
   if(error||!session?.access_token)throw new Error('Sign in again to use local quiz generation.');
   const sourceText=String(context?.page_content||'').slice(0,3600);
   if(!sourceText.trim())throw new Error('No extracted source text was supplied to Ollama.');
-  const count=Math.max(1,Math.min(3,Number(context?.question_count)||3));
+  const count=Math.max(1,Math.min(5,Number(context?.question_count)||3));
   const prompt=[
     'You are Lucid, a careful exam-question writer running locally through Ollama.',
     'Use ONLY the source text below. Do not use outside knowledge or invent facts.',
@@ -189,16 +189,16 @@ window.generateAIQuiz = async function(){
       const count=Math.max(1,Math.min(10,Number(modal.querySelector('#lucidQuizCount').value)||5));
       const difficulty=modal.querySelector('#lucidQuizDifficulty').value,instructions=modal.querySelector('#lucidQuizInstructions').value.trim();
       const fullSource=String(context.page_content||'');if(!fullSource.trim())throw new Error('No extracted source text was found.');
-      const totalBatches=Math.ceil(count/3),generatedQuestions=[];let quizProvider='ollama';
+      const totalBatches=Math.ceil(count/5),generatedQuestions=[];let localBatchCount=0,geminiBatchCount=0;
       for(let batchIndex=0;batchIndex<totalBatches;batchIndex++){
-        const batchCount=Math.min(3,count-generatedQuestions.length),segmentSize=Math.ceil(fullSource.length/totalBatches),segmentStart=batchIndex*segmentSize;
+        const batchCount=Math.min(5,count-generatedQuestions.length),segmentSize=Math.ceil(fullSource.length/totalBatches),segmentStart=batchIndex*segmentSize;
         const excerpt=fullSource.slice(segmentStart,Math.min(fullSource.length,segmentStart+segmentSize)).slice(0,3600);
         const batchContext={source_resource_ids:context.source_resource_ids,source_titles:context.source_titles,catalogue_id:context.catalogue_id,page_content:excerpt,question_count:batchCount,difficulty,question_format:'mcq'};
         const request='Generate batch '+(batchIndex+1)+' of '+totalBatches+'. Create exactly '+batchCount+' distinct MCQs using only this excerpt. '+(instructions||'Test conceptual understanding, comparisons and application.')+' Avoid repeating concepts/questions from previous batches.';
         status.textContent='Generating batch '+(batchIndex+1)+' of '+totalBatches+' ('+generatedQuestions.length+'/'+count+' ready)…';
         let batchQuestions;
-        try{const local=await window.callLucidLocalQuiz(request,batchContext);batchQuestions=local.questions;}
-        catch(localError){console.warn('Local quiz batch failed; using Gemini for this batch only:',localError?.message||localError);quizProvider='gemini';status.textContent='Local model could not complete batch '+(batchIndex+1)+'. Sending only this excerpt to Gemini…';const cloud=await window.callLearningEngine('quiz',request,batchContext);batchQuestions=cloud.result?.questions||cloud.questions||[];}
+        try{const local=await window.callLucidLocalQuiz(request,batchContext);batchQuestions=local.questions;localBatchCount++;}
+        catch(localError){console.warn('Local quiz batch failed; using Gemini for this batch only:',localError?.message||localError);geminiBatchCount++;status.textContent='Local model could not complete batch '+(batchIndex+1)+'. Falling back to Gemini for this excerpt…';const cloud=await window.callLearningEngine('quiz',request,batchContext);batchQuestions=cloud.result?.questions||cloud.questions||[];}
         const valid=(batchQuestions||[]).filter(q=>q?.prompt&&Array.isArray(q.options)&&q.options.length===4&&Number.isInteger(Number(q.answer_index))&&Number(q.answer_index)>=0&&Number(q.answer_index)<=3&&q.options.every(o=>String(o||'').trim())).map(q=>({q:String(q.prompt),opts:q.options.map(String),ans:Number(q.answer_index),explanation:String(q.explanation||''),type:'mcq',conceptKey:String(q.concept_key||'').trim()}));
         if(valid.length!==batchCount)throw new Error('Batch '+(batchIndex+1)+' returned '+valid.length+' valid questions; expected '+batchCount+'. No incomplete quiz was saved.');
         generatedQuestions.push(...valid);
@@ -209,7 +209,7 @@ window.generateAIQuiz = async function(){
       const report=document.getElementById('quizReportCard');if(report){report.hidden=true;report.innerHTML='';}window.currentQuizPersistenceError=null;quizBank.length=0;quizBank.push(...questions);currentQuizIdx=0;state.quizCorrect=0;state.quizTotal=0;
       window.currentQuizAttemptId=null;window.currentQuizAttemptKey=null;window.currentGeneratedQuizId=quizId;window.currentQuizSourceId=context.source_resource_ids[0]||null;window.currentQuizSourceIds=context.source_resource_ids;window.currentQuizCatalogueId=context.catalogue_id;
       const label=document.getElementById('quizSourceLabel');if(label)label.textContent='Sources: '+context.source_titles.join(', ');const diff=document.getElementById('quizDifficultyTag');if(diff)diff.textContent='Difficulty: '+difficulty;
-      loadQuiz(0);close();openPage('practice');showToast(questions.length+' questions generated and saved via '+(quizProvider==='ollama'?'local Ollama':'local + Gemini fallback')+'.','✦');
+      loadQuiz(0);close();openPage('practice');const providerLabel=geminiBatchCount===0?'local Ollama':localBatchCount===0?'Gemini cloud':'Ollama + Gemini fallback';showToast(questions.length+' questions generated and saved via '+providerLabel+'.','✦');
     }catch(error){status.textContent='Generation failed: '+error.message;btn.disabled=false;btn.textContent='Try again →';}
   };
 };

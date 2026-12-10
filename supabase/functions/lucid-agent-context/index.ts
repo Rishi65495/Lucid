@@ -232,7 +232,7 @@ function buildProgressReport(context: Record<string, any>) {
       x.resource_title + (x.completion_percent === null ? " (completion not measured)" : ` (${x.completion_percent}% complete)`)
     ).join("; ") + ".");
   }
-  return lines.join("\\n");
+  return lines.join("\n");
 }
 
 Deno.serve(async (req: Request) => {

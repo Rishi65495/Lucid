@@ -105,7 +105,7 @@ window.invokeLucidAgentLocalFirst = async function(body){
     if(!prepared||!prepared.prompt)throw new Error('Supabase did not return learner context.');
     // Progress summaries are rendered from authenticated database aggregates,
     // not paraphrased by a small local model that could invent or duplicate metrics.
-    const progressSummaryRequest=/\\b(progress report|progress summary|my progress|how am i doing|progress so far|summari[sz]e my progress|summary of my progress)\\b/i.test(String(payload.request||''));
+    const progressSummaryRequest=/\b(progress report|progress summary|my progress|how am i doing|progress so far|summari[sz]e my progress|summary of my progress)\b/i.test(String(payload.request||''));
     if(progressSummaryRequest&&prepared.progress_report){
       return {ok:true,action:payload.action||'home_chat',text:prepared.progress_report,result:{text:prepared.progress_report},provider:'supabase-progress-snapshot',model:'deterministic'};
     }

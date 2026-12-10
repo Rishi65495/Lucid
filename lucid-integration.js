@@ -207,7 +207,7 @@ window.generateAIQuiz = async function(){
       const quizId=await window.saveLucidQuiz({resourceId:context.source_resource_ids.length===1?context.source_resource_ids[0]:null,resourceIds:context.source_resource_ids,catalogueId:context.catalogue_id,sourceTitle:context.source_titles.join(', '),format:'mcq',difficulty,coverage:'sampled_source_batches',instructions,questions:questions.map(q=>({prompt:q.q,options:q.opts,answer_index:q.ans,explanation:q.explanation,type:q.type,concept_key:q.conceptKey}))});
       if(!quizId)throw new Error('The quiz was generated but could not be saved. Please sign in again and retry.');
       const report=document.getElementById('quizReportCard');if(report){report.hidden=true;report.innerHTML='';}window.currentQuizPersistenceError=null;quizBank.length=0;quizBank.push(...questions);currentQuizIdx=0;state.quizCorrect=0;state.quizTotal=0;
-      window.currentQuizAttemptId=null;window.currentGeneratedQuizId=quizId;window.currentQuizSourceId=context.source_resource_ids[0]||null;window.currentQuizSourceIds=context.source_resource_ids;window.currentQuizCatalogueId=context.catalogue_id;
+      window.currentQuizAttemptId=null;window.currentQuizAttemptKey=null;window.currentGeneratedQuizId=quizId;window.currentQuizSourceId=context.source_resource_ids[0]||null;window.currentQuizSourceIds=context.source_resource_ids;window.currentQuizCatalogueId=context.catalogue_id;
       const label=document.getElementById('quizSourceLabel');if(label)label.textContent='Sources: '+context.source_titles.join(', ');const diff=document.getElementById('quizDifficultyTag');if(diff)diff.textContent='Difficulty: '+difficulty;
       loadQuiz(0);close();openPage('practice');showToast(questions.length+' questions generated and saved via '+(quizProvider==='ollama'?'local Ollama':'local + Gemini fallback')+'.','✦');
     }catch(error){status.textContent='Generation failed: '+error.message;btn.disabled=false;btn.textContent='Try again →';}
@@ -248,7 +248,7 @@ window.startLucidSavedQuiz=async function(quizId){
   const questions=data.map(q=>({q:q.prompt,opts:Array.isArray(q.options)?q.options:[],ans:Number(q.answer?.answer_index??q.answer?.index??0),explanation:q.explanation||'',type:q.question_type||'mcq',conceptKey:''}));
   if(questions.some(q=>q.opts.length!==4||!Number.isInteger(q.ans)||q.ans<0||q.ans>3))throw new Error('A saved question is malformed. Regenerate this quiz.');
   quizBank.length=0;quizBank.push(...questions);currentQuizIdx=0;state.quizCorrect=0;state.quizTotal=0;
-  window.currentQuizAttemptId=null;window.currentGeneratedQuizId=quiz.id;
+  window.currentQuizAttemptId=null;window.currentQuizAttemptKey=null;window.currentGeneratedQuizId=quiz.id;
   window.currentGeneratedQuestionIds=data.map(q=>q.id);window.currentGeneratedConceptIds=data.map(q=>q.concept_id||null);
   window.currentQuizSourceId=quiz.resource_id||null;
   window.currentQuizSourceIds=quiz.source_context?.source_resource_ids||[quiz.resource_id].filter(Boolean);
@@ -335,7 +335,7 @@ window.practiceWeak = async function(topic){
     if(!questions.length)throw new Error('No source-grounded remedial questions were returned.');
     let quizId=null;window.currentGeneratedQuestionIds=[];
     quizId=await window.saveLucidQuiz({resourceId:context.source_resource_ids.length===1?context.source_resource_ids[0]:null,resourceIds:context.source_resource_ids,catalogueId:context.catalogue_id,sourceTitle:context.source_titles.join(', '),format:'mcq',difficulty:'Balanced',coverage:'weak_area',instructions:'Remedial practice for '+topic,questions:questions.map(q=>({prompt:q.q,options:q.opts,answer_index:q.ans,explanation:q.explanation,concept_key:q.conceptKey}))});
-    quizBank.length=0;quizBank.push(...questions);currentQuizIdx=0;state.quizCorrect=0;state.quizTotal=0;window.currentQuizAttemptId=null;window.currentGeneratedQuizId=quizId;window.currentQuizSourceId=context.source_resource_ids[0]||null;window.currentQuizCatalogueId=context.catalogue_id;window.currentGeneratedQuestionIds=window.currentGeneratedQuestionIds||[];const sourceLabel=document.getElementById('quizSourceLabel');if(sourceLabel)sourceLabel.textContent='Weak area: '+topic+' · '+context.source_titles.join(', ');loadQuiz(0);openPage('practice');showToast('Remedial practice generated from selected sources for '+topic+'.','✦');
+    quizBank.length=0;quizBank.push(...questions);currentQuizIdx=0;state.quizCorrect=0;state.quizTotal=0;window.currentQuizAttemptId=null;window.currentQuizAttemptKey=null;window.currentGeneratedQuizId=quizId;window.currentQuizSourceId=context.source_resource_ids[0]||null;window.currentQuizCatalogueId=context.catalogue_id;window.currentGeneratedQuestionIds=window.currentGeneratedQuestionIds||[];const sourceLabel=document.getElementById('quizSourceLabel');if(sourceLabel)sourceLabel.textContent='Weak area: '+topic+' · '+context.source_titles.join(', ');loadQuiz(0);openPage('practice');showToast('Remedial practice generated from selected sources for '+topic+'.','✦');
   }catch(error){showToast('Weak-area practice failed: '+error.message,'⚠');}
 };
 window.renderLucidWeakAreas = function(profile){
@@ -678,8 +678,9 @@ window.recordLucidQuizAnswer = async function(answer){
   if(!lucidSession?.user||typeof lucidSupabase==='undefined')throw new Error('Your session expired. Sign in again before submitting this quiz.');
   if(!answer.quizId)throw new Error('This quiz has no saved quiz record. Generate it again before attempting.');
   const questionId=window.currentGeneratedQuestionIds?.[Number(answer.quizIndex)];if(!questionId)throw new Error('A question record is missing; this answer cannot be safely attached to the attempt.');
+  if(!window.currentQuizAttemptKey)window.currentQuizAttemptKey=crypto.randomUUID();
   const payload={question:String(answer.question||'').slice(0,2000),selected_option:String(answer.selectedOption||'').slice(0,1000),skipped:Boolean(answer.skipped),quiz_index:Number(answer.quizIndex)||0,source:'practice_center'};
-  const {data:saved,error}=await lucidSupabase.rpc('record_lucid_quiz_answer',{p_answer:{quiz_id:answer.quizId,attempt_id:window.currentQuizAttemptId||null,question_id:questionId,selected_option:payload.selected_option,skipped:payload.skipped,feedback:String(answer.explanation||'').slice(0,2000),resource_ids:Array.from(new Set(window.currentQuizSourceIds||[])),catalogue_id:window.currentQuizCatalogueId||null}});
+  const {data:saved,error}=await lucidSupabase.rpc('record_lucid_quiz_answer',{p_answer:{quiz_id:answer.quizId,attempt_id:window.currentQuizAttemptId||null,attempt_key:window.currentQuizAttemptKey,question_id:questionId,selected_option:payload.selected_option,skipped:payload.skipped,feedback:String(answer.explanation||'').slice(0,2000),resource_ids:Array.from(new Set(window.currentQuizSourceIds||[])),catalogue_id:window.currentQuizCatalogueId||null}});
   if(error)throw new Error('Answer could not be saved: '+error.message);if(!saved?.attempt_id)throw new Error('Supabase did not confirm the saved quiz attempt.');
   window.currentQuizAttemptId=saved.attempt_id;const isCorrect=Boolean(saved.is_correct),completed=Boolean(saved.completed);
   const resultPayload={...payload,is_correct:isCorrect,attempt_id:saved.attempt_id};

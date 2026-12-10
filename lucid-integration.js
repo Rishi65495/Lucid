@@ -296,30 +296,13 @@ window.loadLucidPracticeCards=async function(){
   document.getElementById('flashcard')?.classList.remove('flipped');
   return due;
 };
-window.generateFlashcards = async function(){
-  const selection=await window.openLucidPracticeSourcePicker();if(!selection)return;
-  showToast('Preparing flashcards from selected PDFs…','✦');
-  try{
-    const context=await window.collectLucidPracticeContext(selection);
-    const data=await window.callLearningEngine('flashcards','Create concise active-recall flashcards from the supplied sources only. Avoid duplicate cards. Return clear fronts and accurate backs.',{...context,card_count:15});
-    const cards=(data.result?.cards||[]).filter(x=>x.front&&x.back);
-    if(!cards.length)throw new Error('No valid flashcards were returned.');
-    const now=new Date().toISOString();
-    const rows=cards.map(x=>({user_id:lucidSession.user.id,resource_id:context.source_resource_ids.length===1?context.source_resource_ids[0]:null,catalogue_id:context.catalogue_id,front:String(x.front).slice(0,2000),back:String(x.back).slice(0,5000),concept_key:x.concept_key|| (context.source_resource_ids.length>1?'source_set:'+context.source_resource_ids.join(','):null),due_at:now,stability:1,repetitions:0,updated_at:now}));
-    const saved=await lucidSupabase.from('practice_cards').insert(rows).select('id,front,back,resource_id,catalogue_id,due_at,stability,repetitions');
-    if(saved.error)throw saved.error;
-    state.flashcardRecords=saved.data||[];state.flashcards=state.flashcardRecords.map(x=>({id:x.id,q:x.front,a:x.back,repetitions:x.repetitions,stability:x.stability}));state.flashcardIndex=0;
-    document.getElementById('flashFront').textContent=state.flashcards[0].q;document.getElementById('flashBack').textContent=state.flashcards[0].a;document.getElementById('cardProgress').textContent='Card 1 of '+state.flashcards.length+' · Click to flip';
-    document.getElementById('flashcard').classList.remove('flipped');showToast(state.flashcards.length+' flashcards generated and saved.','✦');
-  }catch(error){showToast('Flashcard generation failed: '+error.message,'⚠');}
-};
 window.rateCard = async function(rating){
   const card=state.flashcards?.[state.flashcardIndex];if(!card){showToast('No flashcards are due. Generate cards from a source first.','⚠');return;}
   try{
     const days=rating==='hard'?0.25:rating==='okay'?1:4,repetitions=(Number(card.repetitions)||0)+(rating==='hard'?0:1),stability=Math.max(1,Number(card.stability)||1)*(rating==='hard'?1.1:rating==='okay'?1.6:2.4),dueAt=new Date(Date.now()+days*86400000).toISOString();
     const {error}=await lucidSupabase.from('practice_cards').update({repetitions,stability,due_at:dueAt,updated_at:new Date().toISOString()}).eq('id',card.id).eq('user_id',lucidSession.user.id);
     if(error)throw error;
-    if(rating==='easy'){state.xp+=5;updateXP();}
+    if(window.awardLucidClientXP)window.awardLucidClientXP('spaced_review_completed',card.id+':'+dueAt);
     showToast('Card scheduled for review in '+(days<1?'6 hours':days+' days')+'.','✓');
     state.flashcards.splice(state.flashcardIndex,1);state.flashcardRecords=state.flashcardRecords.filter(x=>x.id!==card.id);state.flashcardIndex=0;
     const next=state.flashcards[0],front=document.getElementById('flashFront'),back=document.getElementById('flashBack'),progress=document.getElementById('cardProgress');
@@ -681,7 +664,6 @@ window.addTimestampNote=async function(){
   if(error){window.currentLucidVideoNotes.pop();showToast('Could not save timestamp note: '+error.message,'⚠');return;}
   window.currentLucidVideoMetadata=metadata;input.value='';window.renderLucidVideoNotes();showToast('Timestamp note saved.','✓');
 };
-window.videoSpeed=function(rate){if(!window.lucidVideoPlayer){showToast('Load a video first.','⚠');return;}window.lucidVideoPlayer.setPlaybackRate(Number(rate)||1);showToast('Playback speed set to '+rate+'×.','⚡');};
 window.loadYoutubeURL=async function(url){
   const input=String(url||'').trim();if(!input){showToast('Paste a YouTube URL first.','⚠');return;}
   const status=document.getElementById('videoImportStatus');if(status)status.textContent='Checking the selected YouTube video or playlist…';
@@ -697,7 +679,6 @@ window.loadYoutubeURL=async function(url){
     showToast('YouTube content imported and saved.','▶');
   }catch(error){if(status)status.textContent='Import failed: '+error.message;showToast('YouTube import failed: '+error.message,'⚠');}
 };
-window.quickAI=async function(prompt){await window.askAboutCurrentVideo(prompt);};
 
 
 window.recordLucidQuizAnswer = async function(answer){
@@ -722,18 +703,7 @@ window.submitLucidQuizAttempt = async function(input){
   const {data:result,error}=await lucidSupabase.rpc('submit_lucid_quiz_attempt',{p_attempt_id:window.currentQuizAttemptId});
   if(error)throw new Error('Quiz submission failed: '+error.message);
   if(!result?.completed)throw new Error('The server did not confirm quiz completion.');
-  const conceptStats=new Map();
-  Object.entries(window.currentQuizAnswers||{}).forEach(([rawIndex,answer])=>{
-    const index=Number(rawIndex),conceptId=window.currentGeneratedConceptIds?.[index];
-    if(!conceptId||answer?.skipped)return;
-    const stat=conceptStats.get(conceptId)||{total:0,correct:0};
-    stat.total++;if(answer.isCorrect)stat.correct++;conceptStats.set(conceptId,stat);
-  });
-  for(const [conceptId,stat] of conceptStats){
-    const accuracy=stat.total?Math.round(stat.correct/stat.total*100):0;
-    const {error:masteryError}=await lucidSupabase.rpc('update_concept_mastery',{p_concept_id:conceptId,p_exposure:100,p_understanding:accuracy,p_recall:accuracy,p_application:accuracy,p_evidence:{source:'submitted_quiz',quiz_id:window.currentGeneratedQuizId,attempt_id:window.currentQuizAttemptId,correct:stat.correct,total:stat.total,submitted_at:new Date().toISOString()}});
-    if(masteryError)console.warn('Quiz submitted; concept mastery update deferred:',masteryError.message);
-  }
+  // Concept mastery, XP and achievements are updated on the server by submit_lucid_quiz_attempt.
   const sourceIds=Array.from(new Set((window.currentQuizSourceIds||[]).filter(Boolean)));
   const events=await Promise.all((sourceIds.length?sourceIds:[null]).map(resourceId=>lucidSupabase.rpc('track_learning_event',{p_event_type:'quiz_completed',p_catalogue_id:window.currentQuizCatalogueId||state.selectedCatalogueId||null,p_resource_id:resourceId,p_session_id:null,p_payload:{quiz_id:window.currentGeneratedQuizId,attempt_id:window.currentQuizAttemptId,score:result.correct_count,max_score:result.total_questions,accuracy:result.accuracy,duration_seconds:result.duration_seconds}})));
   const eventError=events.find(x=>x.error)?.error;if(eventError)console.warn('Quiz submitted; completion event logging failed:',eventError.message);
@@ -773,10 +743,9 @@ window.finishLucidReadingSession = async function(input){
   try{await window.loadLucidAchievements();await window.loadLucidLearningProfile();}catch(error){console.warn('Could not refresh learning achievements:',error.message);}
   return true;
 };
-window.syncLucidXP = async function(xp,level){
-  if(!lucidSession?.user)return false;
-  const {error}=await lucidSupabase.from('profiles').update({xp:Math.max(0,Math.floor(Number(xp)||0)),level:Math.max(1,Math.floor(Number(level)||1)),updated_at:new Date().toISOString()}).eq('id',lucidSession.user.id);
-  if(error)throw error;return true;
+window.syncLucidXP = async function(){
+  // XP and level are awarded by the server (user_xp / xp_ledger). The browser never writes them.
+  return true;
 };
 window.loadLucidLeaderboard = async function(){
   const list=document.getElementById('lbList');if(!list||!lucidSession)return;
@@ -1022,79 +991,11 @@ window.completeLucidGoal = async function(id){
   if(error)throw error;await window.loadLucidGoals();
 };
 window.loadLucidAchievements = async function(){
+  // Achievements are evaluated on the server; lucid-learner.js renders them via get_achievements().
   if(!lucidSession?.user)return [];
-  const uid=lucidSession.user.id;
-  const {data:allBadges,error:badgeError}=await lucidSupabase.from('badges').select('id,slug,name,family,description,rule').order('family').order('name');
-  if(badgeError)throw badgeError;
-  const badges=(allBadges||[]).filter(b=>b.family!=='collaboration'&&b.slug!=='streak-100');
-  const [xp,sessions,resourceProgress,resources,videoSessions,attempts]=await Promise.all([
-    lucidSupabase.from('user_xp').select('streak_days').eq('user_id',uid).maybeSingle(),
-    lucidSupabase.from('reading_sessions').select('id,active_seconds,pages_completed').eq('user_id',uid).limit(1000),
-    lucidSupabase.from('resource_item_progress').select('resource_id,item_key').eq('user_id',uid).eq('completed',true).limit(5000),
-    lucidSupabase.from('lucid_resources').select('id,type,metadata').eq('owner_id',uid).limit(2000),
-    lucidSupabase.from('video_sessions').select('resource_id,completed').eq('user_id',uid).eq('completed',true).limit(2000),
-    lucidSupabase.from('quiz_attempts').select('id').eq('user_id',uid).limit(5000)
-  ]);
-  for(const result of [sessions,resourceProgress,resources,videoSessions,attempts])if(result.error)throw result.error;
-  const attemptIds=(attempts.data||[]).map(x=>x.id);
-  let answerCount=0;
-  if(attemptIds.length){
-    const {count,error}=await lucidSupabase.from('quiz_answers').select('id',{count:'exact',head:true}).in('attempt_id',attemptIds);
-    if(error)throw error;
-    answerCount=Number(count||0);
-  }
-  const sessionsRows=sessions.data||[];
-  const progressRows=resourceProgress.data||[];
-  const progressCounts=new Map();
-  progressRows.filter(x=>String(x.item_key||'').startsWith('page:')).forEach(x=>progressCounts.set(x.resource_id,(progressCounts.get(x.resource_id)||0)+1));
-  const completedPdfs=(resources.data||[]).filter(r=>r.type==='pdf'&&Number(r.metadata?.page_count)>0&&(progressCounts.get(r.id)||0)>=Number(r.metadata.page_count)).length;
-  const completedVideos=new Set((videoSessions.data||[]).map(x=>x.resource_id).filter(Boolean)).size;
-  const evidence={
-    completion:completedPdfs+completedVideos,
-    consistency:Number(xp.data?.streak_days||0),
-    deep_work:sessionsRows.filter(x=>Number(x.active_seconds)>=1500).length,
-    practice:answerCount,
-    reading:sessionsRows.reduce((sum,x)=>sum+(Number(x.pages_completed)||0),0)
-  };
-  const {data:earnedBefore,error:earnedError}=await lucidSupabase.from('user_badges').select('badge_id,awarded_at,metadata').eq('user_id',uid).order('awarded_at',{ascending:false});
-  if(earnedError)throw earnedError;
-  const already=new Set((earnedBefore||[]).map(x=>x.badge_id));
-  const newAwards=badges.filter(b=>!already.has(b.id)).filter(b=>{
-    const threshold=Number(Object.values(b.rule||{})[0])||0;
-    return threshold>0&&Number(evidence[b.family]||0)>=threshold;
-  }).map(b=>({user_id:uid,badge_id:b.id,metadata:{evidence:Number(evidence[b.family]||0),rule:b.rule||{},source:'learning_activity'}}));
-  if(newAwards.length){
-    const awardResult=await lucidSupabase.from('user_badges').upsert(newAwards,{onConflict:'user_id,badge_id',ignoreDuplicates:true});
-    if(awardResult.error)throw awardResult.error;
-  }
-  const {data:earned,error}=await lucidSupabase.from('user_badges').select('badge_id,awarded_at,metadata').eq('user_id',uid).order('awarded_at',{ascending:false});
+  const {data,error}=await lucidSupabase.rpc('get_achievements');
   if(error)throw error;
-  const earnedMap=new Map((earned||[]).map(x=>[x.badge_id,x]));
-  const earnedBadges=badges.filter(b=>earnedMap.has(b.id));
-  const icon={completion:'📚',consistency:'🔥',deep_work:'⚡',practice:'🧠',reading:'📖'};
-  const grid=document.getElementById('rewardGrid');
-  if(grid){
-    grid.innerHTML='';
-    if(!earnedBadges.length){
-      const empty=document.createElement('p');
-      empty.className='muted small-text';
-      empty.textContent='No milestones earned yet. Keep learning; badges unlock automatically from your recorded activity.';
-      grid.appendChild(empty);
-    }else{
-      earnedBadges.forEach(badge=>{
-        const record=earnedMap.get(badge.id),card=document.createElement('article');
-        card.className='card card-padding';
-        const emblem=document.createElement('div');emblem.className='reward-badge';emblem.textContent=icon[badge.family]||'✦';
-        const title=document.createElement('h3');title.style.marginTop='13px';title.textContent=badge.name;
-        const desc=document.createElement('p');desc.className='muted small-text';desc.textContent=badge.description;
-        const tag=document.createElement('span');tag.className='tag';tag.style.marginTop='8px';tag.textContent='Earned '+new Date(record.awarded_at).toLocaleDateString();
-        card.append(emblem,title,desc,tag);grid.appendChild(card);
-      });
-    }
-  }
-  const earnedCount=document.getElementById('earnedBadgeCount');
-  if(earnedCount)earnedCount.textContent=earnedBadges.length+' earned';
-  return {earned:earned||[],badges,evidence};
+  return {earned:(data||[]).filter(x=>x.earned),badges:data||[]};
 };
 window.saveLucidQuiz = async function(input){
   if(!lucidSession?.user)throw new Error('Sign in to save quiz history.');
@@ -1457,7 +1358,7 @@ window.loadLucidDashboardMetrics=async function(){
   }
   window.renderLucidDashboardBooks();
   const weak=window.currentLucidLearningProfile?.weakConcepts?.[0],first=(state.uploadedBooks||[]).find(x=>['pdf','video','playlist'].includes(x.type));
-  const heroTitle=document.getElementById('heroTitle'),heroDesc=document.getElementById('heroDesc'),heroButton=document.querySelector('#dashboard .hero-card button');
+  const heroTitle=document.getElementById('heroTitle'),heroDesc=document.getElementById('heroDesc'),heroButton=document.querySelector('.hero-card button');
   if(weak){
     if(heroTitle)heroTitle.textContent='Strengthen '+weak.name;
     if(heroDesc)heroDesc.textContent='Your lowest recorded mastery is '+Math.round(weak.mastery)+'%. Practise this concept using one of your saved learning sources.';
@@ -1501,8 +1402,6 @@ window.markLucidPdfPageComplete=async function(pageNumber){
   if(!alreadyCompleted){
     state.pagesRead=(Number(state.pagesRead)||0)+1;
     state.sessionPagesCompleted=(Number(state.sessionPagesCompleted)||0)+1;
-    state.xp=(Number(state.xp)||0)+12;
-    updateXP();
     try{await lucidSupabase.rpc('track_learning_event',{p_event_type:'resource_page_completed',p_catalogue_id:state.selectedCatalogueId||null,p_resource_id:state.currentResourceId,p_session_id:window.currentLucidReadingSessionId||null,p_payload:{page_number:page}});}catch(_){}
   }
   const resource=state.uploadedBooks.find(x=>(x.resourceId||x.id)===state.currentResourceId);
@@ -1792,15 +1691,23 @@ window.generateFlashcards = async function(){
     const result=await window.callLearningEngine('flashcards','Create concise active-recall flashcards grounded only in the selected source. Return clear questions on the front and accurate answers on the back.',context);
     const cards=result.result?.cards||[];
     if(!cards.length)throw new Error('No flashcards were returned from the selected source.');
-    state.flashcards=cards.map(card=>({q:String(card.front||''),a:String(card.back||'')})).filter(card=>card.q&&card.a);
-    if(!state.flashcards.length)throw new Error('The returned flashcards were incomplete.');
+    const valid=cards.filter(card=>String(card.front||'').trim()&&String(card.back||'').trim());
+    if(!valid.length)throw new Error('The returned flashcards were incomplete.');
+    // Save cards so spaced review (rateCard) and the Flashcards tab can schedule them.
+    const now=new Date().toISOString(),sourceIds=Array.isArray(context.source_resource_ids)?context.source_resource_ids:[];
+    const resourceId=state.currentVideoContext?.transcript?.trim()?(state.currentVideoContext.resource_id||null):(sourceIds.length===1?sourceIds[0]:null);
+    const rows=valid.map(x=>({user_id:lucidSession.user.id,resource_id:resourceId,catalogue_id:context.catalogue_id||null,front:String(x.front).slice(0,2000),back:String(x.back).slice(0,5000),concept_key:x.concept_key||null,due_at:now,stability:1,repetitions:0,updated_at:now}));
+    const saved=await lucidSupabase.from('practice_cards').insert(rows).select('id,front,back,repetitions,stability');
+    if(saved.error)console.warn('Flashcards generated but not saved:',saved.error.message);
+    state.flashcardRecords=saved.data||[];
+    state.flashcards=(saved.data&&saved.data.length)?saved.data.map(x=>({id:x.id,q:x.front,a:x.back,repetitions:x.repetitions,stability:x.stability})):valid.map(card=>({q:String(card.front),a:String(card.back)}));
     state.flashcardIndex=0;
     const front=document.getElementById('flashFront'),back=document.getElementById('flashBack'),progress=document.getElementById('cardProgress');
     if(front)front.textContent=state.flashcards[0].q;if(back)back.textContent=state.flashcards[0].a;
     if(progress)progress.textContent='Card 1 of '+state.flashcards.length+' · Click to flip';
     openPage('practice');
     const practiceTab=document.querySelector('[onclick*="practiceTab"][onclick*="flashcards"]');
-    if(practiceTab)practiceTab.click();
+    if(practiceTab&&typeof switchTab==='function')switchTab('practiceTab','flashcards',practiceTab);
     showToast(state.flashcards.length+' source-grounded flashcards generated.','✦');
   }catch(error){showToast('Flashcard generation failed: '+error.message,'⚠');}
   finally{if(button){button.disabled=false;button.textContent=button.dataset.oldText||'Make flashcards';}}

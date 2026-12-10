@@ -35,7 +35,7 @@ async function gemini(prompt:string,maxOutputTokens=2500){
  let lastError="Gemini API error",lastStatus=503;
  for(const model of MODEL_FALLBACKS){
   for(let attempt=0;attempt<1;attempt++){
-   const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),22000);
+   const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),30000);
    try{
     const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{
      method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":KEY},
@@ -74,14 +74,14 @@ Deno.serve(async(req)=>{
       source_title:String(rawContext.source_title||"").slice(0,180),
       source_titles:Array.isArray(rawContext.source_titles)?rawContext.source_titles.slice(0,5).map((x:any)=>String(x).slice(0,120)):[],
       page_content:String(rawContext.page_content||"").slice(0,4200),
-      question_count:Math.max(1,Math.min(3,Number(rawContext.question_count)||3)),
+      question_count:Math.max(1,Math.min(5,Number(rawContext.question_count)||3)),
       question_format:String(rawContext.question_format||"mcq").slice(0,24),
       difficulty:String(rawContext.difficulty||"Balanced").slice(0,32),
       coverage:String(rawContext.coverage||"").slice(0,40)
     }:rawContext;
     const context=JSON.stringify(quizContext).slice(0,action==="quiz"?6500:90000);
     const history=action==="quiz"?"[]":JSON.stringify(body.history||[]).slice(0,15000), request=String(body.request||"").slice(0,1800);
-    const requestedCount=Math.max(1,Math.min(action==="quiz"?3:20,Number(quizContext?.question_count)||5));
+    const requestedCount=Math.max(1,Math.min(action==="quiz"?5:20,Number(quizContext?.question_count)||5));
     const quizFormat=String(quizContext?.question_format||"mcq").slice(0,24);
     const quizDifficulty=String(quizContext?.difficulty||"Balanced").slice(0,32);
     const quizOptions=quizFormat==="true_false"?["True","False"]:["","","",""];
@@ -101,7 +101,7 @@ Return ONLY valid JSON matching this structure:
 ${shape}
 For quiz generation, create exactly ${requestedCount} distinct questions. Requested format: ${quizFormat}. Difficulty: ${quizDifficulty}. Every question must be grounded in the supplied source context and include a concise non-empty concept_key naming the exact topic being tested. Reuse the same concept_key for questions testing the same topic. For true_false, options must be exactly True and False. For mixed, include an appropriate mix of multiple-choice, true/false and application questions, with a type field for each. For case_based, use a short scenario and ask the learner to apply the source concept. Ensure answer_index is a zero-based integer that points to one of the options. Do not return markdown fences or commentary.
 `;
-    const generated=await gemini(prompt,action==='quiz'?Math.min(2200,700+requestedCount*380):2500);
+    const generated=await gemini(prompt,action==='quiz'?Math.min(3200,700+requestedCount*400):2500);
     const result=cleanJson(generated.text);
     if(action==="quiz"&&(!Array.isArray(result?.questions)||!result.questions.length))throw new Error("Gemini returned invalid quiz JSON. Please retry generation.");
     return new Response(JSON.stringify({action,result,model:generated.model}),{headers:cors});

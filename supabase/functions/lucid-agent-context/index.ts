@@ -95,7 +95,7 @@ async function getLearnerContext(sb: any, user: any, request: string, preferredN
     const journeys = data.journeys?.data || [];
     const attempts = data.attempts?.data || [];
     const scoredAttempts = attempts.filter((x: any) =>
-      Number.isFinite(Number(x.score)) && Number(x.max_score) > 0);
+      x.score !== null && x.score !== undefined && Number.isFinite(Number(x.score)) && Number(x.max_score) > 0);
     const earned = scoredAttempts.reduce((sum: number, x: any) => sum + Number(x.score), 0);
     const possible = scoredAttempts.reduce((sum: number, x: any) => sum + Number(x.max_score), 0);
     const measuredJourneys = journeys.filter((x: any) => x.completion !== null && x.completion !== undefined && Number.isFinite(Number(x.completion)));

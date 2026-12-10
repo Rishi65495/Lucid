@@ -118,6 +118,7 @@ declare
   v_uid uuid := auth.uid();
   v_quiz_id uuid := nullif(p_answer->>'quiz_id','')::uuid;
   v_attempt_id uuid := nullif(p_answer->>'attempt_id','')::uuid;
+  v_attempt_key text := nullif(p_answer->>'attempt_key','');
   v_question_id uuid := nullif(p_answer->>'question_id','')::uuid;
   v_question public.questions%rowtype;
   v_attempt public.quiz_attempts%rowtype;
@@ -139,11 +140,19 @@ begin
   if not found then raise exception 'Question does not belong to this quiz'; end if;
 
   if v_attempt_id is null then
-    insert into public.quiz_attempts(quiz_id,user_id,score,max_score,result)
-    values(v_quiz_id,v_uid,0,(select count(*) from public.questions where quiz_id=v_quiz_id),
-      jsonb_build_object('source','practice_center','status','in_progress'))
-    returning * into v_attempt;
-    v_attempt_id := v_attempt.id;
+    if v_attempt_key is not null then
+      select * into v_attempt from public.quiz_attempts a
+        where a.quiz_id=v_quiz_id and a.user_id=v_uid
+          and a.result->>'client_attempt_key'=v_attempt_key for update;
+      if found then v_attempt_id:=v_attempt.id; end if;
+    end if;
+    if v_attempt_id is null then
+      insert into public.quiz_attempts(quiz_id,user_id,score,max_score,result)
+      values(v_quiz_id,v_uid,0,(select count(*) from public.questions where quiz_id=v_quiz_id),
+        jsonb_build_object('source','practice_center','status','in_progress','client_attempt_key',v_attempt_key))
+      returning * into v_attempt;
+      v_attempt_id := v_attempt.id;
+    end if;
   else
     select * into v_attempt from public.quiz_attempts a
       where a.id=v_attempt_id and a.quiz_id=v_quiz_id and a.user_id=v_uid for update;
@@ -175,6 +184,7 @@ begin
       'answered',v_answered,'question_count',v_total,'correct_count',v_correct,
       'accuracy',case when v_total>0 then round(v_correct::numeric/v_total*100) else 0 end,
       'resource_ids',coalesce(p_answer->'resource_ids','[]'::jsonb),
+      'client_attempt_key',v_attempt_key,
       'submitted_at',case when v_completed then to_jsonb(now()) else 'null'::jsonb end)
   where a.id=v_attempt_id and a.user_id=v_uid;
 
@@ -188,3 +198,7 @@ revoke all on function public.save_lucid_quiz(jsonb) from public, anon;
 revoke all on function public.record_lucid_quiz_answer(jsonb) from public, anon;
 grant execute on function public.save_lucid_quiz(jsonb) to authenticated;
 grant execute on function public.record_lucid_quiz_answer(jsonb) to authenticated;
+
+create unique index if not exists idx_lucid_quiz_attempt_idempotency
+  on public.quiz_attempts(user_id,quiz_id,(result->>'client_attempt_key'))
+  where result ? 'client_attempt_key' and result->>'client_attempt_key' is not null;

@@ -82,8 +82,8 @@ Deno.serve(async(req)=>{
     const context=JSON.stringify(quizContext).slice(0,action==="quiz"?6500:90000);
     const history=action==="quiz"?"[]":JSON.stringify(body.history||[]).slice(0,15000), request=String(body.request||"").slice(0,1800);
     const requestedCount=Math.max(1,Math.min(action==="quiz"?3:20,Number(quizContext?.question_count)||5));
-    const quizFormat=String(body.context?.question_format||"mcq");
-    const quizDifficulty=String(body.context?.difficulty||"Balanced");
+    const quizFormat=String(quizContext?.question_format||"mcq").slice(0,24);
+    const quizDifficulty=String(quizContext?.difficulty||"Balanced").slice(0,32);
     const quizOptions=quizFormat==="true_false"?["True","False"]:["","","",""];
     const quizShape={questions:Array.from({length:requestedCount},()=>({prompt:"",type:quizFormat==="mixed"?"mcq":quizFormat,options:quizOptions,answer_index:0,explanation:"",concept_key:""}))};
     const shape=JSON.stringify(action==="quiz"?quizShape:(shapes[action]||shapes.summarize));

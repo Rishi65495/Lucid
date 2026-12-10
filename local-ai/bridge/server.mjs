@@ -7,6 +7,25 @@ const SUPABASE_URL = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
 const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || "";
 const ALLOWED_ORIGINS = new Set((process.env.ALLOWED_ORIGINS || "https://rishi65495.github.io").split(",").map(x => x.trim()).filter(Boolean));
 
+const inferenceQueue = [];
+let inferenceActive = false;
+function runQueuedInference(task) {
+  return new Promise((resolve, reject) => {
+    if (inferenceQueue.length >= 4) return reject(new Error("Local AI is busy. Please retry in a few seconds."));
+    inferenceQueue.push({ task, resolve, reject });
+    pumpInferenceQueue();
+  });
+}
+function pumpInferenceQueue() {
+  if (inferenceActive || !inferenceQueue.length) return;
+  const job = inferenceQueue.shift();
+  inferenceActive = true;
+  Promise.resolve().then(job.task).then(job.resolve, job.reject).finally(() => {
+    inferenceActive = false;
+    pumpInferenceQueue();
+  });
+}
+
 function send(res, status, body, headers = {}) {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...headers });
   res.end(JSON.stringify(body));
@@ -49,7 +68,7 @@ const server = http.createServer(async (req, res) => {
       const r = await fetch(OLLAMA_URL + "/api/tags", { signal: AbortSignal.timeout(2500) });
       if (!r.ok) throw new Error("Ollama is not responding.");
       const data = await r.json();
-      return send(res, 200, { ok: true, ollama: true, configured_model: OLLAMA_MODEL, installed_models: (data.models || []).map(x => x.name) });
+      return send(res, 200, { ok: true, ollama: true, configured_model: OLLAMA_MODEL, queue_depth: inferenceQueue.length, inference_active: inferenceActive, installed_models: (data.models || []).map(x => x.name) });
     } catch {
       return send(res, 503, { ok: false, error: "Ollama is not reachable. Start Ollama on this PC." });
     }
@@ -61,13 +80,13 @@ const server = http.createServer(async (req, res) => {
     await validateUser(token);
     const body = await readBody(req);
     const prompt = String(body.prompt || "").trim();
-    if (!prompt || prompt.length > 60_000) return send(res, 400, { error: "A valid context prompt is required." });
-    const response = await fetch(OLLAMA_URL + "/api/chat", {
+    if (!prompt || prompt.length > 60_000) return send(res, 400, { error: "A valid context prompt under 60,000 characters is required." });
+    const response = await runQueuedInference(() => fetch(OLLAMA_URL + "/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: OLLAMA_MODEL, stream: false, messages: [{ role: "user", content: prompt }], options: { temperature: 0.25, num_ctx: 4096 } }),
+      body: JSON.stringify({ model: OLLAMA_MODEL, stream: false, keep_alive: "5m", messages: [{ role: "user", content: prompt }], options: { temperature: 0.2, num_ctx: 4096, num_predict: 1600 } }),
       signal: AbortSignal.timeout(120_000),
-    });
+    }));
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "Ollama inference failed.");
     const answer = data.message?.content?.trim();

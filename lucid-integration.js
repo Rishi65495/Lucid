@@ -226,7 +226,7 @@ window.generateAIQuiz = async function(options={}){
       window.currentQuizSelection=selection;window.currentQuizSettings={count,difficulty,instructions};
       const report=document.getElementById('quizReportCard');if(report){report.hidden=true;report.innerHTML='';}
       window.currentQuizPersistenceError=null;quizBank.length=0;quizBank.push(...questions);currentQuizIdx=0;state.quizCorrect=0;state.quizTotal=0;
-      window.currentQuizAttemptId=null;window.currentQuizAttemptKey=null;window.currentQuizAnswers={};window.currentGeneratedQuizId=quizId;window.currentQuizSourceId=context.source_resource_ids[0]||null;window.currentQuizSourceIds=context.source_resource_ids;window.currentQuizCatalogueId=context.catalogue_id;
+      window.currentQuizAttemptId=null;window.currentQuizAttemptKey=null;window.currentQuizSubmitted=false;window.currentQuizAnswers={};window.currentGeneratedQuizId=quizId;window.currentQuizSourceId=context.source_resource_ids[0]||null;window.currentQuizSourceIds=context.source_resource_ids;window.currentQuizCatalogueId=context.catalogue_id;
       const label=document.getElementById('quizSourceLabel');if(label)label.textContent='Sources: '+context.source_titles.join(', ');const diff=document.getElementById('quizDifficultyTag');if(diff)diff.textContent='Difficulty: '+difficulty;
       loadQuiz(0);close();openPage('practice');const providerLabel=geminiBatchCount===0?'local Ollama':localBatchCount===0?'Gemini cloud':'Ollama + Gemini fallback';showToast(questions.length+' questions generated via '+providerLabel+'.','✦');
       if(localErrors.length){const result=document.getElementById('quizResult');if(result)result.textContent='Local AI fallback reason: '+localErrors[0];}
@@ -268,7 +268,7 @@ window.startLucidSavedQuiz=async function(quizId){
   const questions=data.map(q=>({q:q.prompt,opts:Array.isArray(q.options)?q.options:[],ans:Number(q.answer?.answer_index??q.answer?.index??0),explanation:q.explanation||'',type:q.question_type||'mcq',conceptKey:''}));
   if(questions.some(q=>q.opts.length!==4||!Number.isInteger(q.ans)||q.ans<0||q.ans>3))throw new Error('A saved question is malformed. Regenerate this quiz.');
   quizBank.length=0;quizBank.push(...questions);currentQuizIdx=0;state.quizCorrect=0;state.quizTotal=0;
-  window.currentQuizAttemptId=null;window.currentQuizAttemptKey=null;window.currentQuizAnswers={};window.currentGeneratedQuizId=quiz.id;
+  window.currentQuizAttemptId=null;window.currentQuizAttemptKey=null;window.currentQuizSubmitted=false;window.currentQuizAnswers={};window.currentGeneratedQuizId=quiz.id;
   window.currentGeneratedQuestionIds=data.map(q=>q.id);window.currentGeneratedConceptIds=data.map(q=>q.concept_id||null);
   window.currentQuizSourceId=quiz.resource_id||null;
   window.currentQuizSourceIds=quiz.source_context?.source_resource_ids||[quiz.resource_id].filter(Boolean);
@@ -355,7 +355,7 @@ window.practiceWeak = async function(topic){
     if(!questions.length)throw new Error('No source-grounded remedial questions were returned.');
     let quizId=null;window.currentGeneratedQuestionIds=[];
     quizId=await window.saveLucidQuiz({resourceId:context.source_resource_ids.length===1?context.source_resource_ids[0]:null,resourceIds:context.source_resource_ids,catalogueId:context.catalogue_id,sourceTitle:context.source_titles.join(', '),format:'mcq',difficulty:'Balanced',coverage:'weak_area',instructions:'Remedial practice for '+topic,questions:questions.map(q=>({prompt:q.q,options:q.opts,answer_index:q.ans,explanation:q.explanation,concept_key:q.conceptKey}))});
-    quizBank.length=0;quizBank.push(...questions);currentQuizIdx=0;state.quizCorrect=0;state.quizTotal=0;window.currentQuizAttemptId=null;window.currentQuizAttemptKey=null;window.currentQuizAnswers={};window.currentGeneratedQuizId=quizId;window.currentQuizSourceId=context.source_resource_ids[0]||null;window.currentQuizCatalogueId=context.catalogue_id;window.currentGeneratedQuestionIds=window.currentGeneratedQuestionIds||[];const sourceLabel=document.getElementById('quizSourceLabel');if(sourceLabel)sourceLabel.textContent='Weak area: '+topic+' · '+context.source_titles.join(', ');loadQuiz(0);openPage('practice');showToast('Remedial practice generated from selected sources for '+topic+'.','✦');
+    quizBank.length=0;quizBank.push(...questions);currentQuizIdx=0;state.quizCorrect=0;state.quizTotal=0;window.currentQuizAttemptId=null;window.currentQuizAttemptKey=null;window.currentQuizSubmitted=false;window.currentQuizAnswers={};window.currentGeneratedQuizId=quizId;window.currentQuizSourceId=context.source_resource_ids[0]||null;window.currentQuizCatalogueId=context.catalogue_id;window.currentGeneratedQuestionIds=window.currentGeneratedQuestionIds||[];const sourceLabel=document.getElementById('quizSourceLabel');if(sourceLabel)sourceLabel.textContent='Weak area: '+topic+' · '+context.source_titles.join(', ');loadQuiz(0);openPage('practice');showToast('Remedial practice generated from selected sources for '+topic+'.','✦');
   }catch(error){showToast('Weak-area practice failed: '+error.message,'⚠');}
 };
 window.renderLucidWeakAreas = function(profile){

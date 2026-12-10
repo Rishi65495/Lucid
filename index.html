@@ -1091,10 +1091,10 @@ textarea{min-height:75px;resize:vertical;}
             <div id="quizOptions"><p class="muted small-text">No questions loaded. Select a PDF or catalogue to begin.</p></div>
             <div class="quiz-result" id="quizResult"></div>
             <div class="card card-padding" id="quizReportCard" hidden style="margin-top:16px;"></div>
-            <div style="display:flex;gap:8px;margin-top:16px;"><button class="primary-button btn-sm" onclick="nextQuestion()" id="nextQBtn" style="display:none;">Next question →</button></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;"><button class="primary-button btn-sm" onclick="nextQuestion()" id="nextQBtn" style="display:none;">Next question →</button><button class="secondary-button btn-sm" onclick="retryLucidQuiz()" id="retryQuizBtn" style="display:none;">↻ Retry quiz</button></div>
           </div>
           <div class="card card-padding">
-            <div class="kicker">Session performance</div><div class="analytics-number" style="font-size:36px;" id="quizScore">0/0</div><div class="muted small-text">correct answers</div>
+            <div class="kicker">Session performance</div><div class="analytics-number" style="font-size:36px;" id="quizScore">0/0</div><div class="muted small-text" id="quizScoreLabel">answers saved</div>
             <div class="progress-track" style="margin-top:14px;"><span class="progress-fill gold" id="quizScoreBar" style="width:0%"></span></div>
             <div style="margin-top:20px;display:grid;gap:10px;"><div class="mastery-bar-row"><span class="label">Accuracy</span><div class="progress-track"><span class="progress-fill" id="accuracyBar" style="width:0%"></span></div><span class="mastery-pct" id="accuracyPct">—</span></div></div>
             <button class="primary-button full-width btn-sm" style="margin-top:16px;" onclick="generateAIQuiz()">✦ Generate source-based quiz</button>
@@ -2008,90 +2008,95 @@ const quizBank = [];
 let currentQuizIdx = 0;
 
 function loadQuiz(idx) {
-  if(!quizBank.length){document.getElementById('quizQuestion').textContent='Choose your learning sources to generate a quiz.';document.getElementById('quizOptions').innerHTML='<p class="muted small-text">No questions loaded. Select a PDF or catalogue to begin.</p>';document.getElementById('qNum').textContent='—';document.getElementById('qTotal').textContent='—';document.getElementById('nextQBtn').style.display='none';return;}
-  const q = quizBank[idx % quizBank.length];
-  document.getElementById('quizQuestion').textContent = q.q;
-  document.getElementById('qNum').textContent = idx + 1;
-  document.getElementById('qTotal').textContent = quizBank.length;
-  document.getElementById('quizResult').textContent = '';
-  document.getElementById('nextQBtn').style.display = 'none';
-  const opts = document.getElementById('quizOptions');
-  opts.innerHTML = '';
-  q.opts.forEach((o, i) => {
-    const btn = document.createElement('button');
-    btn.className = 'quiz-option';
-    btn.textContent = o;
-    btn.onclick = () => answerQuiz(i === q.ans, btn);
-    opts.appendChild(btn);
-  });
+  if(!quizBank.length){document.getElementById('quizQuestion').textContent='Choose your learning sources to generate a quiz.';document.getElementById('quizOptions').innerHTML='<p class="muted small-text">No questions loaded. Select a PDF or catalogue to begin.</p>';document.getElementById('qNum').textContent='—';document.getElementById('qTotal').textContent='—';document.getElementById('nextQBtn').style.display='none';document.getElementById('retryQuizBtn').style.display='none';return;}
+  const q=quizBank[idx];
+  window.currentQuizAnswerSaved=false;
+  document.getElementById('quizQuestion').textContent=q.q;
+  document.getElementById('qNum').textContent=idx+1;
+  document.getElementById('qTotal').textContent=quizBank.length;
+  document.getElementById('quizResult').textContent='';
+  const next=document.getElementById('nextQBtn');next.style.display='none';next.textContent=idx+1>=quizBank.length?'Submit quiz':'Next question →';next.onclick=nextQuestion;
+  document.getElementById('retryQuizBtn').style.display='none';
+  const opts=document.getElementById('quizOptions');opts.innerHTML='';
+  q.opts.forEach((o,i)=>{const btn=document.createElement('button');btn.className='quiz-option';btn.textContent=o;btn.onclick=()=>answerQuiz(i===q.ans,btn);opts.appendChild(btn);});
 }
 
-async function answerQuiz(correct, btn) {
-  if(!quizBank.length)return;
-  document.querySelectorAll('.quiz-option').forEach(b => b.disabled = true);
-  state.quizTotal++;
-  const result = document.getElementById('quizResult') || document.getElementById('modalQuizResult');
-  const answeredQuestion=quizBank[currentQuizIdx];
-  if (correct) {
-    state.quizCorrect++; state.xp += 25; updateXP();
-    if (btn) btn.classList.add('correct');
-    if (result) { result.style.color = 'var(--forest-2)'; result.textContent = '✓ Correct! +25 XP. Well done.'+(answeredQuestion.explanation?' '+answeredQuestion.explanation:''); }
-    showToast('Correct! +25 XP 🎯', '🎯');
-  } else {
-    if (btn) btn.classList.add('wrong');
-    if (result) { result.style.color = 'var(--danger)'; result.textContent = '✗ Not quite. Review the concept and try again.'+(answeredQuestion.explanation?' '+answeredQuestion.explanation:''); }
-    showToast('Incorrect — note this for review.', '📝');
-  }
-  const pct = state.quizTotal ? Math.round((state.quizCorrect/state.quizTotal)*100) : 0;
-  document.getElementById('quizScore').textContent = `${state.quizCorrect}/${state.quizTotal}`;
-  document.getElementById('quizScoreBar').style.width = pct + '%';
-  document.getElementById('accuracyBar').style.width = pct + '%';
-  document.getElementById('accuracyPct').textContent = pct + '%';
-  const nextButton=document.getElementById('nextQBtn');
-  nextButton.textContent=currentQuizIdx+1>=quizBank.length?'View report card':'Next question →';
-  nextButton.style.display='inline-block';
-  nextButton.disabled=true;
+async function answerQuiz(correct,btn) {
+  if(!quizBank.length||window.currentQuizAnswerSaved)return;
+  const result=document.getElementById('quizResult'),answeredQuestion=quizBank[currentQuizIdx],nextButton=document.getElementById('nextQBtn');
+  document.querySelectorAll('.quiz-option').forEach(b=>b.disabled=true);
+  nextButton.disabled=true;nextButton.style.display='inline-block';
+  result.style.color='var(--muted)';result.textContent='Saving your answer…';
   window.currentQuizPersistenceError=null;
-  if(typeof window.recordLucidQuizAnswer==='function'){
-    try{await window.recordLucidQuizAnswer({question:answeredQuestion.q,selectedOption:btn?btn.textContent:'',correctOption:answeredQuestion.opts[answeredQuestion.ans],correct,quizIndex:currentQuizIdx,totalQuestions:quizBank.length,quizId:window.currentGeneratedQuizId||null,scoreAfter:state.quizCorrect,explanation:answeredQuestion.explanation||''});}
-    catch(error){window.currentQuizPersistenceError=error.message;if(result){result.style.color='var(--danger)';result.textContent+=' Save failed: '+error.message;}showToast('Quiz result could not be saved: '+error.message,'⚠');}
+  try{
+    const saved=await window.recordLucidQuizAnswer({question:answeredQuestion.q,selectedOption:btn?btn.textContent:'',correctOption:answeredQuestion.opts[answeredQuestion.ans],correct,quizIndex:currentQuizIdx,totalQuestions:quizBank.length,quizId:window.currentGeneratedQuizId||null,explanation:answeredQuestion.explanation||''});
+    window.currentQuizAnswerSaved=true;
+    (window.currentQuizAnswers||(window.currentQuizAnswers={}))[currentQuizIdx]={selectedOption:btn?btn.textContent:'',isCorrect:Boolean(saved.isCorrect)};
+    document.getElementById('quizScore').textContent=(saved.answeredCount||Object.keys(window.currentQuizAnswers).length)+'/'+quizBank.length;
+    const scoreLabel=document.getElementById('quizScoreLabel');if(scoreLabel)scoreLabel.textContent='answers saved';
+    result.style.color='var(--forest-2)';result.textContent='Answer saved. '+(currentQuizIdx+1>=quizBank.length?'Submit your quiz to see your results.':'Continue when you are ready.');
+    nextButton.textContent=currentQuizIdx+1>=quizBank.length?'Submit quiz':'Next question →';
+    nextButton.disabled=false;
+    if(btn)btn.classList.add('selected');
+  }catch(error){
+    window.currentQuizPersistenceError=error.message;
+    result.style.color='var(--danger)';result.textContent='Your answer was not saved: '+error.message+'. Select an option again to retry.';
+    document.querySelectorAll('.quiz-option').forEach(b=>b.disabled=false);
+    nextButton.style.display='none';
   }
-  nextButton.disabled=false;
   saveState();
 }
-function nextQuestion() {
+async function nextQuestion() {
   if(!quizBank.length)return;
-  if(currentQuizIdx+1>=quizBank.length){
-    const report=document.getElementById('quizReportCard');
-    if(report){const pct=state.quizTotal?Math.round(state.quizCorrect/state.quizTotal*100):0;report.hidden=false;report.innerHTML='<div class="kicker">Quiz report card</div><h2>'+state.quizCorrect+' / '+state.quizTotal+' correct</h2><p class="muted small-text">Accuracy: '+pct+'% · '+(pct>=80?'Strong performance':pct>=50?'Developing understanding':'Needs revision')+'</p><p class="muted small-text">'+(window.currentQuizPersistenceError?'Warning: result could not be fully saved — '+window.currentQuizPersistenceError :'Your completed attempt has been submitted to your learning history.')+'</p>';}
-    const next=document.getElementById('nextQBtn');if(next){next.textContent='Generate another quiz';next.onclick=()=>window.generateAIQuiz();}
-    if(typeof window.loadLucidLearningProfile==='function')window.loadLucidLearningProfile().then(profile=>window.renderLucidWeakAreas?.(profile)).catch(console.warn);
-    if(typeof window.loadLucidDashboardMetrics==='function')window.loadLucidDashboardMetrics().catch(console.warn);
-    return;
-  }
-  currentQuizIdx++;
-  loadQuiz(currentQuizIdx);
+  if(currentQuizIdx+1>=quizBank.length){await submitCurrentLucidQuiz();return;}
+  currentQuizIdx++;window.currentQuizAnswerSaved=false;loadQuiz(currentQuizIdx);
 }
-async function skipQuiz() {
-  if(!quizBank.length)return;
-  const question=quizBank[currentQuizIdx];
-  state.quizTotal++;
-  const result=document.getElementById('quizResult');
+async function submitCurrentLucidQuiz(){
+  const button=document.getElementById('nextQBtn'),result=document.getElementById('quizResult');
+  button.disabled=true;button.textContent='Submitting…';result.style.color='var(--muted)';result.textContent='Calculating your result and updating your learning profile…';
   try{
-    if(typeof window.recordLucidQuizAnswer==='function'&&window.currentGeneratedQuizId){
-      await window.recordLucidQuizAnswer({question:question.q,selectedOption:'',correctOption:question.opts[question.ans],correct:false,skipped:true,quizIndex:currentQuizIdx,totalQuestions:quizBank.length,quizId:window.currentGeneratedQuizId,scoreAfter:state.quizCorrect,explanation:question.explanation||''});
-    }
+    const submitted=await window.submitLucidQuizAttempt({quizId:window.currentGeneratedQuizId});
+    state.quizCorrect=Number(submitted.correct_count)||0;state.quizTotal=Number(submitted.total_questions)||quizBank.length;
+    const pct=Number(submitted.accuracy)||0;
+    document.getElementById('quizScore').textContent=state.quizCorrect+'/'+state.quizTotal;
+    const scoreLabel=document.getElementById('quizScoreLabel');if(scoreLabel)scoreLabel.textContent='correct answers';
+    document.getElementById('quizScoreBar').style.width=pct+'%';document.getElementById('accuracyBar').style.width=pct+'%';document.getElementById('accuracyPct').textContent=pct+'%';
+    const report=document.getElementById('quizReportCard');
+    if(report){report.hidden=false;report.innerHTML='<div class="kicker">Submitted quiz report</div><h2>'+state.quizCorrect+' / '+state.quizTotal+' correct</h2><p class="muted small-text">Accuracy: '+pct+'% · '+(pct>=80?'Strong performance':pct>=50?'Developing understanding':'Needs revision')+'</p><p class="muted small-text">Attempt saved · '+Math.ceil((Number(submitted.duration_seconds)||0)/60)+' min · Your topic mastery and recommendations have been refreshed.</p>';}
+    result.style.color='var(--forest-2)';result.textContent='Quiz submitted successfully. Your result and progress are saved.';
+    button.style.display='none';document.getElementById('retryQuizBtn').style.display='inline-block';
+    showToast('Quiz submitted. Your learning progress has been updated.','✓');
+  }catch(error){
+    button.disabled=false;button.textContent='Retry submission';result.style.color='var(--danger)';result.textContent='Submission could not be completed: '+error.message+'. Your saved answers are safe; try submitting again.';
+  }
+}
+function retryLucidQuiz(){
+  if(!quizBank.length||!window.currentGeneratedQuizId){showToast('Load a saved quiz before retrying.','⚠');return;}
+  currentQuizIdx=0;state.quizCorrect=0;state.quizTotal=0;
+  window.currentQuizAttemptId=null;window.currentQuizAttemptKey=null;window.currentQuizAnswerSaved=false;window.currentQuizAnswers={};window.currentQuizStartTime=Date.now();window.currentQuizPersistenceError=null;
+  const report=document.getElementById('quizReportCard');if(report){report.hidden=true;report.innerHTML='';}
+  document.getElementById('quizResult').textContent='';
+  document.getElementById('quizScore').textContent='0/0';document.getElementById('quizScoreBar').style.width='0%';document.getElementById('accuracyBar').style.width='0%';document.getElementById('accuracyPct').textContent='—';
+  document.getElementById('retryQuizBtn').style.display='none';const next=document.getElementById('nextQBtn');next.style.display='none';next.disabled=false;next.onclick=nextQuestion;
+  loadQuiz(0);showToast('New attempt started. Your previous result remains in history.','↻');
+}
+window.retryLucidQuiz=retryLucidQuiz;
+async function skipQuiz() {
+  if(!quizBank.length||window.currentQuizAnswerSaved)return;
+  const question=quizBank[currentQuizIdx],result=document.getElementById('quizResult'),next=document.getElementById('nextQBtn');
+  try{
+    const saved=await window.recordLucidQuizAnswer({question:question.q,selectedOption:'',correctOption:question.opts[question.ans],correct:false,skipped:true,quizIndex:currentQuizIdx,totalQuestions:quizBank.length,quizId:window.currentGeneratedQuizId,explanation:question.explanation||''});
+    window.currentQuizAnswerSaved=true;(window.currentQuizAnswers||(window.currentQuizAnswers={}))[currentQuizIdx]={selectedOption:'',isCorrect:false,skipped:true};
+    document.getElementById('quizScore').textContent=(saved.answeredCount||Object.keys(window.currentQuizAnswers).length)+'/'+quizBank.length;
+    const scoreLabel=document.getElementById('quizScoreLabel');if(scoreLabel)scoreLabel.textContent='answers saved';
+    result.style.color='var(--muted)';result.textContent='Question skipped and saved. '+(currentQuizIdx+1>=quizBank.length?'Submit your quiz to see your result.':'Continue to the next question.');
+    if(currentQuizIdx+1>=quizBank.length){next.textContent='Submit quiz';next.style.display='inline-block';next.disabled=false;}
+    else{currentQuizIdx++;loadQuiz(currentQuizIdx);}
+    showToast('Question skipped and recorded.','↷');
   }catch(error){
     window.currentQuizPersistenceError=error.message;
     if(result){result.style.color='var(--danger)';result.textContent='Skip could not be saved: '+error.message;}
   }
-  const pct=state.quizTotal?Math.round(state.quizCorrect/state.quizTotal*100):0;
-  document.getElementById('quizScore').textContent=state.quizCorrect+'/'+state.quizTotal;
-  document.getElementById('quizScoreBar').style.width=pct+'%';
-  document.getElementById('accuracyBar').style.width=pct+'%';
-  document.getElementById('accuracyPct').textContent=pct+'%';
-  if(currentQuizIdx+1>=quizBank.length){nextQuestion();return;}
-  currentQuizIdx++;loadQuiz(currentQuizIdx);showToast('Question skipped and recorded.','↷');
 }
 
 async function generateAIQuiz() {
@@ -2167,7 +2172,7 @@ function renderLucidQuizBatches(){
 function startLucidQuizBatch(index){
   const batch=(window.currentQuizBatches||[])[index];if(!batch)return;
   window.activeLucidQuizBatch=index;window.currentGeneratedQuizId=batch.quizId;window.currentGeneratedQuestionIds=batch.questionIds;window.currentGeneratedConceptIds=batch.conceptIds;
-  window.currentQuizAttemptId=null;window.currentQuizSourceId=batch.resourceId||null;window.currentQuizSourceIds=batch.resourceId?[batch.resourceId]:[];window.currentQuizCatalogueId=null;
+  window.currentQuizAttemptId=null;window.currentQuizAttemptKey=null;window.currentQuizAnswers={};window.currentQuizSourceId=batch.resourceId||null;window.currentQuizSourceIds=batch.resourceId?[batch.resourceId]:[];window.currentQuizCatalogueId=null;
   quizBank.length=0;quizBank.push(...batch.questions);currentQuizIdx=0;state.quizCorrect=0;state.quizTotal=0;
   const label=document.getElementById('quizSourceLabel');if(label)label.textContent=batch.sourceTitle+' · Batch '+batch.number;
   const report=document.getElementById('quizReportCard');if(report){report.hidden=true;report.innerHTML='';}

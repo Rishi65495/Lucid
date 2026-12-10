@@ -66,7 +66,7 @@ window.callLucidLocalQuiz = async function(request,context){
   if(error||!session?.access_token)throw new Error('Sign in again to use local quiz generation.');
   const sourceText=String(context?.page_content||'').slice(0,3600);
   if(!sourceText.trim())throw new Error('No extracted source text was supplied to Ollama.');
-  const count=Math.max(1,Math.min(3,Number(context?.question_count)||3));
+  const count=Math.max(1,Math.min(5,Number(context?.question_count)||3));
   const prompt=[
     'You are Lucid, a careful exam-question writer running locally through Ollama.',
     'Use ONLY the source text below. Do not use outside knowledge or invent facts.',
@@ -78,7 +78,7 @@ window.callLucidLocalQuiz = async function(request,context){
     'SOURCE TITLE: '+String((context?.source_titles||[]).join(', ')).slice(0,180),
     'SOURCE EXCERPT:\n'+sourceText
   ].join('\n\n');
-  const response=await fetch('http://127.0.0.1:3210/chat',{method:'POST',headers:{'Authorization':'Bearer '+session.access_token,'Content-Type':'application/json'},body:JSON.stringify({prompt}),signal:AbortSignal.timeout(125000)});
+  const response=await fetch('http://127.0.0.1:3210/chat',{method:'POST',headers:{'Authorization':'Bearer '+session.access_token,'Content-Type':'application/json'},body:JSON.stringify({prompt}),signal:AbortSignal.timeout(40000)});
   const raw=await response.text();let payload={};try{payload=raw?JSON.parse(raw):{};}catch(_){payload={error:raw};}
   if(!response.ok||!payload.text)throw new Error(payload.error||('Ollama bridge returned HTTP '+response.status));
   const cleaned=String(payload.text).trim().replace(/^```(?:json)?/i,'').replace(/```$/,'').trim();
@@ -189,16 +189,16 @@ window.generateAIQuiz = async function(){
       const count=Math.max(1,Math.min(10,Number(modal.querySelector('#lucidQuizCount').value)||5));
       const difficulty=modal.querySelector('#lucidQuizDifficulty').value,instructions=modal.querySelector('#lucidQuizInstructions').value.trim();
       const fullSource=String(context.page_content||'');if(!fullSource.trim())throw new Error('No extracted source text was found.');
-      const totalBatches=Math.ceil(count/3),generatedQuestions=[];let quizProvider='ollama';
+      const totalBatches=Math.ceil(count/5),generatedQuestions=[];let localBatchCount=0,geminiBatchCount=0;
       for(let batchIndex=0;batchIndex<totalBatches;batchIndex++){
-        const batchCount=Math.min(3,count-generatedQuestions.length),segmentSize=Math.ceil(fullSource.length/totalBatches),segmentStart=batchIndex*segmentSize;
+        const batchCount=Math.min(5,count-generatedQuestions.length),segmentSize=Math.ceil(fullSource.length/totalBatches),segmentStart=batchIndex*segmentSize;
         const excerpt=fullSource.slice(segmentStart,Math.min(fullSource.length,segmentStart+segmentSize)).slice(0,3600);
         const batchContext={source_resource_ids:context.source_resource_ids,source_titles:context.source_titles,catalogue_id:context.catalogue_id,page_content:excerpt,question_count:batchCount,difficulty,question_format:'mcq'};
         const request='Generate batch '+(batchIndex+1)+' of '+totalBatches+'. Create exactly '+batchCount+' distinct MCQs using only this excerpt. '+(instructions||'Test conceptual understanding, comparisons and application.')+' Avoid repeating concepts/questions from previous batches.';
         status.textContent='Generating batch '+(batchIndex+1)+' of '+totalBatches+' ('+generatedQuestions.length+'/'+count+' ready)…';
         let batchQuestions;
-        try{const local=await window.callLucidLocalQuiz(request,batchContext);batchQuestions=local.questions;}
-        catch(localError){console.warn('Local quiz batch failed; using Gemini for this batch only:',localError?.message||localError);quizProvider='gemini';status.textContent='Local model could not complete batch '+(batchIndex+1)+'. Sending only this excerpt to Gemini…';const cloud=await window.callLearningEngine('quiz',request,batchContext);batchQuestions=cloud.result?.questions||cloud.questions||[];}
+        try{const local=await window.callLucidLocalQuiz(request,batchContext);batchQuestions=local.questions;localBatchCount++;}
+        catch(localError){console.warn('Local quiz batch failed; using Gemini for this batch only:',localError?.message||localError);geminiBatchCount++;status.textContent='Local model could not complete batch '+(batchIndex+1)+'. Falling back to Gemini for this excerpt…';const cloud=await window.callLearningEngine('quiz',request,batchContext);batchQuestions=cloud.result?.questions||cloud.questions||[];}
         const valid=(batchQuestions||[]).filter(q=>q?.prompt&&Array.isArray(q.options)&&q.options.length===4&&Number.isInteger(Number(q.answer_index))&&Number(q.answer_index)>=0&&Number(q.answer_index)<=3&&q.options.every(o=>String(o||'').trim())).map(q=>({q:String(q.prompt),opts:q.options.map(String),ans:Number(q.answer_index),explanation:String(q.explanation||''),type:'mcq',conceptKey:String(q.concept_key||'').trim()}));
         if(valid.length!==batchCount)throw new Error('Batch '+(batchIndex+1)+' returned '+valid.length+' valid questions; expected '+batchCount+'. No incomplete quiz was saved.');
         generatedQuestions.push(...valid);
@@ -209,7 +209,7 @@ window.generateAIQuiz = async function(){
       const report=document.getElementById('quizReportCard');if(report){report.hidden=true;report.innerHTML='';}window.currentQuizPersistenceError=null;quizBank.length=0;quizBank.push(...questions);currentQuizIdx=0;state.quizCorrect=0;state.quizTotal=0;
       window.currentQuizAttemptId=null;window.currentQuizAttemptKey=null;window.currentGeneratedQuizId=quizId;window.currentQuizSourceId=context.source_resource_ids[0]||null;window.currentQuizSourceIds=context.source_resource_ids;window.currentQuizCatalogueId=context.catalogue_id;
       const label=document.getElementById('quizSourceLabel');if(label)label.textContent='Sources: '+context.source_titles.join(', ');const diff=document.getElementById('quizDifficultyTag');if(diff)diff.textContent='Difficulty: '+difficulty;
-      loadQuiz(0);close();openPage('practice');showToast(questions.length+' questions generated and saved via '+(quizProvider==='ollama'?'local Ollama':'local + Gemini fallback')+'.','✦');
+      loadQuiz(0);close();openPage('practice');const providerLabel=geminiBatchCount===0?'local Ollama':localBatchCount===0?'Gemini cloud':'Ollama + Gemini fallback';showToast(questions.length+' questions generated and saved via '+providerLabel+'.','✦');
     }catch(error){status.textContent='Generation failed: '+error.message;btn.disabled=false;btn.textContent='Try again →';}
   };
 };
@@ -682,15 +682,37 @@ window.recordLucidQuizAnswer = async function(answer){
   const payload={question:String(answer.question||'').slice(0,2000),selected_option:String(answer.selectedOption||'').slice(0,1000),skipped:Boolean(answer.skipped),quiz_index:Number(answer.quizIndex)||0,source:'practice_center'};
   const {data:saved,error}=await lucidSupabase.rpc('record_lucid_quiz_answer',{p_answer:{quiz_id:answer.quizId,attempt_id:window.currentQuizAttemptId||null,attempt_key:window.currentQuizAttemptKey,question_id:questionId,selected_option:payload.selected_option,skipped:payload.skipped,feedback:String(answer.explanation||'').slice(0,2000),resource_ids:Array.from(new Set(window.currentQuizSourceIds||[])),catalogue_id:window.currentQuizCatalogueId||null}});
   if(error)throw new Error('Answer could not be saved: '+error.message);if(!saved?.attempt_id)throw new Error('Supabase did not confirm the saved quiz attempt.');
-  window.currentQuizAttemptId=saved.attempt_id;const isCorrect=Boolean(saved.is_correct),completed=Boolean(saved.completed);
+  window.currentQuizAttemptId=saved.attempt_id;
+  const isCorrect=Boolean(saved.is_correct);
   const resultPayload={...payload,is_correct:isCorrect,attempt_id:saved.attempt_id};
-  const conceptId=window.currentGeneratedConceptIds?.[Number(answer.quizIndex)]||null;
-  if(conceptId&&!payload.skipped){try{const {error}=await lucidSupabase.rpc('update_concept_mastery',{p_concept_id:conceptId,p_exposure:100,p_understanding:isCorrect?100:35,p_recall:isCorrect?100:0,p_application:isCorrect?90:20,p_evidence:{source:'quiz',quiz_id:answer.quizId,question_id:questionId,is_correct:isCorrect,answered_at:new Date().toISOString()}});if(error)console.warn('Answer saved; mastery update deferred:',error.message);}catch(masterError){console.warn('Answer saved; mastery update deferred:',masterError);}}
   const sourceIds=Array.from(new Set((window.currentQuizSourceIds||[window.currentQuizSourceId||state.currentResourceId]).filter(Boolean)));
   const events=await Promise.all((sourceIds.length?sourceIds:[null]).map(resourceId=>lucidSupabase.rpc('track_learning_event',{p_event_type:'quiz_answered',p_catalogue_id:window.currentQuizCatalogueId||state.selectedCatalogueId||null,p_resource_id:resourceId,p_session_id:null,p_payload:resultPayload})));
   const eventError=events.find(x=>x.error)?.error;if(eventError)console.warn('Answer saved; learning event logging failed:',eventError.message);
-  if(completed){try{await window.loadLucidAchievements();const profile=await window.loadLucidLearningProfile();window.renderLucidWeakAreas?.(profile);if(typeof window.loadLucidDashboardMetrics==='function')await window.loadLucidDashboardMetrics();}catch(refreshError){console.warn('Could not refresh quiz learning evidence:',refreshError.message);}}
-  return {attemptId:saved.attempt_id,completed,isCorrect,correctCount:Number(saved.correct_count)||0,answeredCount:Number(saved.answered_count)||0};
+  return {attemptId:saved.attempt_id,isCorrect,answeredCount:Number(saved.answered_count)||0};
+};
+
+window.submitLucidQuizAttempt = async function(input){
+  if(!lucidSession?.user||!window.currentQuizAttemptId)throw new Error('No saved quiz attempt is ready to submit.');
+  const {data:result,error}=await lucidSupabase.rpc('submit_lucid_quiz_attempt',{p_attempt_id:window.currentQuizAttemptId});
+  if(error)throw new Error('Quiz submission failed: '+error.message);
+  if(!result?.completed)throw new Error('The server did not confirm quiz completion.');
+  const conceptStats=new Map();
+  Object.entries(window.currentQuizAnswers||{}).forEach(([rawIndex,answer])=>{
+    const index=Number(rawIndex),conceptId=window.currentGeneratedConceptIds?.[index];
+    if(!conceptId||answer?.skipped)return;
+    const stat=conceptStats.get(conceptId)||{total:0,correct:0};
+    stat.total++;if(answer.isCorrect)stat.correct++;conceptStats.set(conceptId,stat);
+  });
+  for(const [conceptId,stat] of conceptStats){
+    const accuracy=stat.total?Math.round(stat.correct/stat.total*100):0;
+    const {error:masteryError}=await lucidSupabase.rpc('update_concept_mastery',{p_concept_id:conceptId,p_exposure:100,p_understanding:accuracy,p_recall:accuracy,p_application:accuracy,p_evidence:{source:'submitted_quiz',quiz_id:window.currentGeneratedQuizId,attempt_id:window.currentQuizAttemptId,correct:stat.correct,total:stat.total,submitted_at:new Date().toISOString()}});
+    if(masteryError)console.warn('Quiz submitted; concept mastery update deferred:',masteryError.message);
+  }
+  const sourceIds=Array.from(new Set((window.currentQuizSourceIds||[]).filter(Boolean)));
+  const events=await Promise.all((sourceIds.length?sourceIds:[null]).map(resourceId=>lucidSupabase.rpc('track_learning_event',{p_event_type:'quiz_completed',p_catalogue_id:window.currentQuizCatalogueId||state.selectedCatalogueId||null,p_resource_id:resourceId,p_session_id:null,p_payload:{quiz_id:window.currentGeneratedQuizId,attempt_id:window.currentQuizAttemptId,score:result.correct_count,max_score:result.total_questions,accuracy:result.accuracy,duration_seconds:result.duration_seconds}})));
+  const eventError=events.find(x=>x.error)?.error;if(eventError)console.warn('Quiz submitted; completion event logging failed:',eventError.message);
+  try{await window.loadLucidAchievements();const profile=await window.loadLucidLearningProfile();window.renderLucidWeakAreas?.(profile);if(typeof window.loadLucidDashboardMetrics==='function')await window.loadLucidDashboardMetrics();}catch(refreshError){console.warn('Could not refresh quiz learning evidence:',refreshError.message);}
+  return result;
 };
 
 window.startLucidReadingSession = async function(){

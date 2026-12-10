@@ -696,15 +696,12 @@ window.submitLucidQuizAttempt = async function(input){
   const {data:result,error}=await lucidSupabase.rpc('submit_lucid_quiz_attempt',{p_attempt_id:window.currentQuizAttemptId});
   if(error)throw new Error('Quiz submission failed: '+error.message);
   if(!result?.completed)throw new Error('The server did not confirm quiz completion.');
-  const answerRows=await lucidSupabase.from('quiz_answers').select('question_id,is_correct').eq('attempt_id',window.currentQuizAttemptId);
-  if(answerRows.error)throw answerRows.error;
   const conceptStats=new Map();
-  (answerRows.data||[]).forEach(row=>{
-    const index=(window.currentGeneratedQuestionIds||[]).indexOf(row.question_id);
-    const conceptId=window.currentGeneratedConceptIds?.[index];
-    if(!conceptId)return;
+  Object.entries(window.currentQuizAnswers||{}).forEach(([rawIndex,answer])=>{
+    const index=Number(rawIndex),conceptId=window.currentGeneratedConceptIds?.[index];
+    if(!conceptId||answer?.skipped)return;
     const stat=conceptStats.get(conceptId)||{total:0,correct:0};
-    stat.total++;if(row.is_correct)stat.correct++;conceptStats.set(conceptId,stat);
+    stat.total++;if(answer.isCorrect)stat.correct++;conceptStats.set(conceptId,stat);
   });
   for(const [conceptId,stat] of conceptStats){
     const accuracy=stat.total?Math.round(stat.correct/stat.total*100):0;

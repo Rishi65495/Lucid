@@ -80,7 +80,7 @@ const server = http.createServer(async (req, res) => {
     await validateUser(token);
     const body = await readBody(req);
     const prompt = String(body.prompt || "").trim();
-    if (!prompt || prompt.length > 16_000) return send(res, 400, { error: "A valid context prompt under 16,000 characters is required." });
+    if (!prompt || prompt.length > 60_000) return send(res, 400, { error: "A valid context prompt under 60,000 characters is required." });
     const response = await runQueuedInference(() => fetch(OLLAMA_URL + "/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

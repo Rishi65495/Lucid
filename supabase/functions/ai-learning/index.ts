@@ -17,7 +17,21 @@ const shapes:any={
  summarize:{text:""}
 };
 
+let geminiActive=0;
+const geminiWaiters:Array<()=>void>=[];
+async function acquireGeminiSlot(){
+ if(geminiActive<2){geminiActive++;return;}
+ if(geminiWaiters.length>=8){const error=new Error("Gemini is handling too many concurrent requests. Retry shortly.");(error as any).status=429;throw error;}
+ await new Promise<void>(resolve=>geminiWaiters.push(resolve));
+}
+function releaseGeminiSlot(){
+ const next=geminiWaiters.shift();
+ if(next)next();else geminiActive=Math.max(0,geminiActive-1);
+}
+
 async function gemini(prompt:string,maxOutputTokens=2500){
+ await acquireGeminiSlot();
+ try{
  let lastError="Gemini API error",lastStatus=503;
  for(const model of MODEL_FALLBACKS){
   for(let attempt=0;attempt<1;attempt++){
@@ -38,6 +52,7 @@ async function gemini(prompt:string,maxOutputTokens=2500){
   if(![400,404,429,500,502,503,504].includes(lastStatus))break;
  }
  const error=new Error(lastError);(error as any).status=lastStatus;throw error;
+ }finally{releaseGeminiSlot();}
 }
 function cleanJson(s:string){
  const t=s.trim().replace(/^\`\`\`(?:json)?/i,"").replace(/\`\`\`$/,"").trim();

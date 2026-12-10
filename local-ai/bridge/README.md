@@ -24,4 +24,8 @@ Resource/PDF/video questions and agent actions requiring model tools remain on t
 - Your PC must be awake, Ollama must be running, and this bridge must be running.
 - This first version is same-PC only.
 - Do not expose the bridge or Ollama to the public internet.
-- The bridge requires Node.js 18.18+ (built-in fetch and AbortSignal.timeout).\n\n## Quiz generation\n\nThe bridge sends quiz prompts to Ollama in constrained JSON mode (`format: "json"`) with a larger output budget so the small local model is less likely to return markdown, malformed JSON, or a truncated question set. Lucid allows up to 125 seconds for local quiz generation before it falls back to Gemini. The default model remains `llama3.2:1b`; if the health endpoint reports `model_installed: false`, run `ollama pull llama3.2:1b` or set `OLLAMA_MODEL` in `.env` to a model already installed on this machine. A 1B model has limited reasoning capacity, so Gemini remains the quality fallback.
+- The bridge requires Node.js 18.18+ (built-in fetch and AbortSignal.timeout).
+
+## Quiz generation
+
+The bridge sends quiz prompts to Ollama in constrained JSON mode (`format: "json"`) with a larger output budget so the small local model is less likely to return markdown, malformed JSON, or a truncated question set. Lucid allows up to 125 seconds for local quiz generation before it falls back to Gemini. The default model remains `llama3.2:1b`; if the health endpoint reports `model_installed: false`, run `ollama pull llama3.2:1b` or set `OLLAMA_MODEL` in `.env` to a model already installed on this machine. A 1B model has limited reasoning capacity, so Gemini remains the quality fallback.

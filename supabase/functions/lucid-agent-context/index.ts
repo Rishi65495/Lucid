@@ -187,7 +187,7 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return new Response(JSON.stringify({ error: "POST only" }), { status: 405, headers: CORS });
   try {
     const auth = req.headers.get("Authorization") || "";
-    const token = auth.replace(/^Bearer\\s+/i, "");
+    const token = auth.replace(/^Bearer\s+/i, "");
     if (!token) return new Response(JSON.stringify({ error: "Not authenticated" }), { status: 401, headers: CORS });
     const url = Deno.env.get("SUPABASE_URL") || "";
     const anon = Deno.env.get("SUPABASE_ANON_KEY") || "";
@@ -221,9 +221,9 @@ Deno.serve(async (req: Request) => {
       "For identity questions, answer directly from learner_profile.display_name. For progress questions, cite only measured values and name the denominator. Never invent page counts or trends that are not present.",
       "LEARNER DATA (JSON):",
       JSON.stringify(overview),
-      history.length ? "RECENT CONVERSATION (JSON):\\n" + JSON.stringify(history) : "",
-      "LEARNER QUESTION:\\n" + request,
-    ].filter(Boolean).join("\\n\\n");
+      history.length ? "RECENT CONVERSATION (JSON):\n" + JSON.stringify(history) : "",
+      "LEARNER QUESTION:\n" + request,
+    ].filter(Boolean).join("\n\n");
 
     return new Response(JSON.stringify({ ok: true, prompt, progress_summary: overview.progress_summary || null, context_version: 2, model_task: "progress_readonly" }), { status: 200, headers: CORS });
   } catch (error) {

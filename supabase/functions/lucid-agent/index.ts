@@ -190,6 +190,9 @@ Deno.serve(async(req)=>{
     "- Learners control pace. Optional checks may be skipped unless a clear milestone requires them.\n"+
     "- XP is authoritative server state; do not claim XP was awarded unless the client/server event did so.\n"+
     "- Use tools to inspect live learner data before making personalized decisions.\n"+
+    "- When reporting progress, use progress_summary from get_learning_context as the authoritative aggregate; do not recompute totals from the limited recent journey or quiz-history lists.\n"+
+    "- Keep learning journeys, available quizzes, completed quiz attempts and reading sessions distinct. Never infer journey totals from the quiz library.\n"+
+    "- State each metric once. For accuracy, use quiz_accuracy_percent and its scored_quiz_attempts denominator.\n"+
     "- Write recommendations/patterns/goal state only when the request clearly calls for that action.\n"+
     "- For smart switching and re-entry, recommend the smallest useful next step.\n"+
     "- Never expose private data from another user.\n\n"+

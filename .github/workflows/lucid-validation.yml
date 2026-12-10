@@ -16,6 +16,8 @@ jobs:
           node-version: "22"
       - name: Check integration JavaScript syntax
         run: node --check lucid-integration.js
+      - name: Check local Ollama bridge JavaScript syntax
+        run: node --check local-ai/bridge/server.mjs
       - name: Check inline JavaScript syntax
         run: |
           python3 - <<'PY'
@@ -41,6 +43,10 @@ jobs:
           for marker in ["Room standings", "Room weak area", "Room challenge", "startRoomTest", "Study Rooms"]:
               assert marker.lower() not in html.lower(), f"Obsolete Study Rooms UI found: {marker}"
           assert "const quizBank = [];" in html, "Practice quiz bank must start empty."
+          assert "lucid-ml-demo.js" not in html, "Preloaded Machine Learning demo script must be removed."
+          assert 'id="prevQBtn"' in html and 'id="nextQBtn"' in html, "Previous/next quiz navigation is missing."
+          assert 'id="submitQuizBtn"' in html, "Explicit quiz submission button is missing."
+          assert "generateAIQuiz({sameSource:true})" in html, "Same-source quiz generation action is missing."
           assert "flashcards: []" in html, "Flashcards must not start with demo cards."
           assert "openLucidPracticeSourcePicker" in integration, "Practice source picker is missing."
           assert "practice_cards" in integration, "Flashcard persistence is missing."

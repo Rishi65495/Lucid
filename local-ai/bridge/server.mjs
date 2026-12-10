@@ -68,7 +68,9 @@ const server = http.createServer(async (req, res) => {
       const r = await fetch(OLLAMA_URL + "/api/tags", { signal: AbortSignal.timeout(2500) });
       if (!r.ok) throw new Error("Ollama is not responding.");
       const data = await r.json();
-      return send(res, 200, { ok: true, ollama: true, configured_model: OLLAMA_MODEL, queue_depth: inferenceQueue.length, inference_active: inferenceActive, installed_models: (data.models || []).map(x => x.name) });
+      const installed=(data.models||[]).map(x=>x.name);
+      const modelInstalled=installed.some(name=>name===OLLAMA_MODEL||name.startsWith(OLLAMA_MODEL+"-"));
+      return send(res, 200, { ok: true, ollama: true, configured_model: OLLAMA_MODEL, model_installed:modelInstalled, queue_depth: inferenceQueue.length, inference_active: inferenceActive, installed_models: installed });
     } catch {
       return send(res, 503, { ok: false, error: "Ollama is not reachable. Start Ollama on this PC." });
     }
@@ -84,7 +86,7 @@ const server = http.createServer(async (req, res) => {
     const response = await runQueuedInference(() => fetch(OLLAMA_URL + "/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: OLLAMA_MODEL, stream: false, keep_alive: "5m", messages: [{ role: "user", content: prompt }], options: { temperature: 0.2, num_ctx: 4096, num_predict: 1600 } }),
+      body: JSON.stringify({ model: OLLAMA_MODEL, stream: false, format: "json", keep_alive: "5m", messages: [{ role: "user", content: prompt }], options: { temperature: 0.1, top_p: 0.85, repeat_penalty: 1.08, num_ctx: 4096, num_predict: 2800 } }),
       signal: AbortSignal.timeout(120_000),
     }));
     const data = await response.json().catch(() => ({}));

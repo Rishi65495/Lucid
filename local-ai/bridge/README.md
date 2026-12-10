@@ -11,7 +11,7 @@ This local bridge runs on the same PC as the Lucid browser and Ollama. It binds 
 5. Keep Ollama and this bridge running while using Lucid.
 6. Check the bridge from the same browser: `http://127.0.0.1:3210/health`.
 
-The bridge validates the signed-in Supabase access token against Supabase Auth before forwarding the prompt to Ollama. Browser access is restricted to the configured Lucid origin.
+The bridge validates the signed-in Supabase access token against Supabase Auth before forwarding the prompt to Ollama. Browser access is restricted to the configured Lucid origin. The `/health` endpoint reports whether the configured model is installed and lists the locally available model tags.
 
 ## Routing
 
@@ -25,3 +25,7 @@ Resource/PDF/video questions and agent actions requiring model tools remain on t
 - This first version is same-PC only.
 - Do not expose the bridge or Ollama to the public internet.
 - The bridge requires Node.js 18.18+ (built-in fetch and AbortSignal.timeout).
+
+## Quiz generation
+
+The bridge sends quiz prompts to Ollama in constrained JSON mode (`format: "json"`) with a larger output budget so the small local model is less likely to return markdown, malformed JSON, or a truncated question set. Lucid allows up to 125 seconds for local quiz generation before it falls back to Gemini. The default model remains `llama3.2:1b`; if the health endpoint reports `model_installed: false`, run `ollama pull llama3.2:1b` or set `OLLAMA_MODEL` in `.env` to a model already installed on this machine. A 1B model has limited reasoning capacity, so Gemini remains the quality fallback.

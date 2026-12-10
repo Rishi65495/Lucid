@@ -68,7 +68,9 @@ const server = http.createServer(async (req, res) => {
       const r = await fetch(OLLAMA_URL + "/api/tags", { signal: AbortSignal.timeout(2500) });
       if (!r.ok) throw new Error("Ollama is not responding.");
       const data = await r.json();
-      const installed=(data.models||[]).map(x=>x.name);\n      const modelInstalled=installed.some(name=>name===OLLAMA_MODEL||name.startsWith(OLLAMA_MODEL+"-"));\n      return send(res, 200, { ok: true, ollama: true, configured_model: OLLAMA_MODEL, model_installed:modelInstalled, queue_depth: inferenceQueue.length, inference_active: inferenceActive, installed_models: installed });
+      const installed=(data.models||[]).map(x=>x.name);
+      const modelInstalled=installed.some(name=>name===OLLAMA_MODEL||name.startsWith(OLLAMA_MODEL+"-"));
+      return send(res, 200, { ok: true, ollama: true, configured_model: OLLAMA_MODEL, model_installed:modelInstalled, queue_depth: inferenceQueue.length, inference_active: inferenceActive, installed_models: installed });
     } catch {
       return send(res, 503, { ok: false, error: "Ollama is not reachable. Start Ollama on this PC." });
     }

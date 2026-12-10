@@ -182,6 +182,59 @@ async function getLearnerContext(sb: any, user: any, request: string, preferredN
   return result;
 }
 
+
+function buildProgressReport(context: Record<string, any>) {
+  const profile = context.learner_profile || {};
+  const p = context.progress_summary || {};
+  const lines = [`Progress snapshot${profile.display_name ? " for " + profile.display_name : ""}`];
+  const total = Number(p.learning_journeys_total || 0);
+  const completed = Number(p.learning_journeys_completed || 0);
+  const measured = Number(p.learning_journeys_with_completion_data || 0);
+
+  if (total > 0) {
+    lines.push(`Learning journeys: ${completed} of ${total} completed.`);
+    if (measured < total) lines.push(`${total - measured} journey(s) do not yet have completion measurements.`);
+    if (p.average_journey_completion_percent !== null) {
+      lines.push(`Average journey completion: ${p.average_journey_completion_percent}% across ${measured} measured journey(s).`);
+    }
+    const inProgress = Number(p.learning_journeys_in_progress || 0);
+    if (inProgress > 0) lines.push(`${inProgress} journey(s) are in progress.`);
+  } else {
+    lines.push("No learning journeys are currently tracked. Saved quizzes are separate from learning-journey completion.");
+  }
+
+  const attemptCount = Number(p.completed_non_skipped_quiz_attempts || 0);
+  if (attemptCount > 0 && p.quiz_accuracy_percent !== null) {
+    lines.push(`Quiz activity: ${attemptCount} completed, non-skipped attempt(s); accuracy ${p.quiz_accuracy_percent}% across ${p.scored_quiz_attempts} scored attempt(s).`);
+  } else if (attemptCount > 0) {
+    lines.push(`Quiz activity: ${attemptCount} completed, non-skipped attempt(s); there is not enough valid score data to calculate accuracy.`);
+  } else {
+    lines.push("Quiz activity: no completed, non-skipped attempts are recorded.");
+  }
+
+  if (Number(p.reading_sessions_recorded || 0) > 0) {
+    lines.push(`Reading focus: ${p.recorded_reading_focus_minutes} recorded minute(s) across ${p.reading_sessions_recorded} session(s).`);
+  }
+
+  const weak = context.concept_mastery?.weakest || [];
+  if (weak.length) {
+    lines.push("Concepts to review: " + weak.slice(0, 3).map((x: any) => x.concept).filter(Boolean).join(", ") + ".");
+  } else {
+    lines.push("Concept mastery: no measured weak/strong concept data is available yet.");
+  }
+
+  const savedQuizCount = Number(context.available_quizzes?.library_quiz_count || 0);
+  if (savedQuizCount > 0) lines.push(`Saved quiz library: ${savedQuizCount} quiz(es) available for practice; these are not counted as completed learning journeys.`);
+
+  const recent = (context.learning_journeys || []).filter((x: any) => x.resource_title).slice(0, 4);
+  if (recent.length) {
+    lines.push("Recent learning journeys: " + recent.map((x: any) =>
+      x.resource_title + (x.completion_percent === null ? " (completion not measured)" : ` (${x.completion_percent}% complete)`)
+    ).join("; ") + ".");
+  }
+  return lines.join("\\n");
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return new Response(JSON.stringify({ error: "POST only" }), { status: 405, headers: CORS });
@@ -225,7 +278,7 @@ Deno.serve(async (req: Request) => {
       "LEARNER QUESTION:\n" + request,
     ].filter(Boolean).join("\n\n");
 
-    return new Response(JSON.stringify({ ok: true, prompt, progress_summary: overview.progress_summary || null, context_version: 2, model_task: "progress_readonly" }), { status: 200, headers: CORS });
+    return new Response(JSON.stringify({ ok: true, prompt, progress_summary: overview.progress_summary || null, progress_report: overview.context_scope === "progress" ? buildProgressReport(overview) : null, context_version: 3, model_task: "progress_readonly" }), { status: 200, headers: CORS });
   } catch (error) {
     console.error("lucid-agent-context error", error);
     return new Response(JSON.stringify({ error: error instanceof Error ? error.message : "Could not prepare learner context." }), { status: 500, headers: CORS });

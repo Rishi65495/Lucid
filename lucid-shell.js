@@ -5,7 +5,7 @@
 (function(){
   if(window.__lucidShell)return;window.__lucidShell=true;
   function addCss(href){if(document.querySelector('link[href^="'+href.split('?')[0]+'"]'))return;var l=document.createElement('link');l.rel='stylesheet';l.href=href;document.head.appendChild(l);}
-  addCss('lucid-shell.css?v=1');
+  addCss('lucid-shell.css?v=2');
   function trimVideos(){
     var t=document.getElementById('videoTranscriptInput');var d=t&&t.closest('details');if(d)d.classList.add('lx-shell-hidden');
     var n=document.getElementById('videoNoteList');var c=n&&n.closest('.card');if(c)c.classList.add('lx-shell-hidden');
@@ -102,4 +102,33 @@
     }
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',hook);else hook();
+})();
+
+/* Today without duplicates (2026-12-16, approved by RIKS 20:25 IST).
+ * Goals and Insights have their own tabs, and the Lucid Agent home is the chat, so Today no longer repeats them:
+ *  - hidden on Today: the Insight card, the Goals card, the compact "Ask Lucid" box, and the focus-minutes stat
+ *    (same number as Insights > Focus time);
+ *  - Today keeps what only lives here: Continue studying, the exam countdown + today's focus,
+ *    the getting-started checklist and the day streak with the 14-day activity strip.
+ * Elements are hidden by class only (IDs stay in the page), so every script that updates them keeps working.
+ */
+(function(){
+  if(window.__lucidTodayTrim)return;window.__lucidTodayTrim=true;
+  function hide(el){if(el)el.classList.add('lx-shell-hidden');}
+  function trimToday(){
+    var home=document.getElementById('home');if(!home)return;
+    var ins=document.getElementById('todayInsight');hide(ins&&ins.closest('article'));
+    var goals=document.getElementById('todayGoals');hide(goals&&goals.closest('.card'));
+    hide(home.querySelector('.mn-ask'));
+    var fh=document.getElementById('focusHours');hide(fh&&fh.closest('.mn-stat'));
+    var week=home.querySelector('.mn-week');
+    if(week){week.classList.add('lx-week-streak');var h=week.querySelector('.lx-card-head h3');if(h)h.textContent='Your streak';}
+    // Move the checklist into the main column and drop the now-empty side column, so Today stays one tidy column.
+    var main=home.querySelector('.lx-today-main'),side=home.querySelector('.lx-today-side'),gs=document.getElementById('gettingStarted');
+    if(main&&gs&&gs.parentNode!==main){var exam=document.getElementById('lxExamToday');if(exam&&exam.parentNode===main)exam.insertAdjacentElement('afterend',gs);else main.insertBefore(gs,main.firstChild);}
+    if(side)hide(side);
+    var grid=home.querySelector('.lx-today-grid');if(grid)grid.classList.add('lx-today-one');
+  }
+  function init(){try{trimToday();}catch(e){console.warn(e);}}
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();

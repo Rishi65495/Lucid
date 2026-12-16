@@ -4,3 +4,7 @@
 #practice .tab-btn[onclick*="'flashcards'"],
 #practiceTab-flashcards,
 .lx-shell-hidden{display:none!important;}
+/* Today without duplicates (2026-12-16): one column; streak card shows the streak + 14-day strip only. */
+#home .lx-today-grid.lx-today-one{display:block;}
+#home .lx-today-grid.lx-today-one .lx-today-main{display:grid;gap:16px;}
+#home .lx-week-streak .mn-week-stats{grid-template-columns:1fr!important;}

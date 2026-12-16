@@ -445,6 +445,15 @@ function arrangeNav(){
       b.addEventListener('click',()=>{window.lucidAgentNewChat();if(mobile&&typeof toggleMobileDrawer==='function')toggleMobileDrawer();});
       first.insertBefore(b,first.firstChild);
     }
+    // Lucid Agent: always one tap back to the current conversation (keeps the thread; New chat starts fresh).
+    if(!nav.querySelector('.lxa-agentnav')){
+      const a=document.createElement('button');a.type='button';a.className='nav-item lxa-agentnav';a.dataset.page='agent';
+      a.innerHTML='<span class="nav-icon" data-icon="spark" data-size="18" aria-hidden="true"></span><span>Lucid Agent</span>';
+      a.addEventListener('click',()=>{if(typeof openPage==='function')openPage('agent');if(mobile&&typeof toggleMobileDrawer==='function')toggleMobileDrawer();});
+      const nc=nav.querySelector('.lxa-newchat');if(nc)nc.insertAdjacentElement('afterend',a);else first.insertBefore(a,first.firstChild);
+    }
+    { const nc=nav.querySelector('.lxa-newchat');if(nc&&nc.dataset.page){delete nc.dataset.page;nc.classList.remove('active');} }
+    { const pa=document.querySelector('.page.active');const a=nav.querySelector('.lxa-agentnav');if(a)a.classList.toggle('active',!!pa&&pa.id==='agent'); }
     const label=learn.querySelector('.nav-label');
     ['rooms','library','catalogues','reader','video'].forEach(p=>{const it=navItem(nav,p);if(it)learn.appendChild(it);});
     relabel(navItem(nav,'library'),'Resources');

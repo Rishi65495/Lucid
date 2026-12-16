@@ -13,7 +13,7 @@
 'use strict';
 if(window.__lucidAgent)return;window.__lucidAgent=true;
 function addCss(href){if(document.querySelector('link[href^="'+href.split('?')[0]+'"]'))return;var l=document.createElement('link');l.rel='stylesheet';l.href=href;document.head.appendChild(l);}
-addCss('lucid-agent.css?v=1');
+addCss('lucid-agent.css?v=2');
 
 /* ---------- helpers ---------- */
 const $=id=>document.getElementById(id);
@@ -100,10 +100,10 @@ function renderHero(){
 }
 function renderChips(){
   const host=$('lxaChips');if(!host)return;
-  const list=attached?[['Summarize this','Summarize this in five clear points.'],['Quiz me','Quiz me with 5 questions on this.'],['Key concepts','What are the key concepts I should know from this?'],['Explain simply','Explain the main idea in simple words with an example.']]
-    :[['How am I doing?','How am I doing this week? Summarise my progress.'],['My weak topics','What are my weak and strong topics, and what should I work on next?'],['Study plan','Make a short study plan for this week based on my goals and exam.'],['Quiz me on a resource','__pick_quiz__']];
+  const list=attached?[['Summarize this','Summarize this in five clear points.'],['Quiz me','Quiz me with 5 questions on this.'],['Key concepts','What are the key concepts I should know from this?'],['Explain simply','Explain the main idea in simple words with an example.'],['Explain it back','__explain__']]
+    :[['How am I doing?','How am I doing this week? Summarise my progress.'],['My weak topics','What are my weak and strong topics, and what should I work on next?'],['Study plan','Make a short study plan for this week based on my goals and exam.'],['Quiz me on a resource','__pick_quiz__'],['Explain it back','__pick_explain__']];
   host.innerHTML=list.map((c,i)=>'<button type="button" class="lxa-chip" data-i="'+i+'">'+esc(c[0])+'</button>').join('');
-  host.querySelectorAll('.lxa-chip').forEach(b=>b.onclick=()=>{const c=list[Number(b.dataset.i)];if(c[1]==='__pick_quiz__'){openPicker({thenQuiz:true});return;}if(!busy)send(c[1]);});
+  host.querySelectorAll('.lxa-chip').forEach(b=>b.onclick=()=>{const c=list[Number(b.dataset.i)];if(c[1]==='__pick_quiz__'){openPicker({thenQuiz:true});return;}if(c[1]==='__pick_explain__'){openPicker({thenExplain:true});return;}if(c[1]==='__explain__'){if(!busy)startExplain(true);return;}if(!busy)send(c[1]);});
   host.hidden=!!(chat&&chat.messages.length>2);
 }
 function renderAttach(){
@@ -150,6 +150,7 @@ function renderThread(){
 
 /* ---------- sending ---------- */
 const QUIZ_RE=/\b(quiz me|test me|make (me )?(a )?quiz|give me (a )?quiz|generate (a )?quiz|create (a )?quiz|start (a )?quiz|new quiz|mcqs? (on|from)|quiz (on|from) (this|it)|practice questions)\b|क्विज़ (बनाओ|लो)|टेस्ट लो/i;
+const EXPLAIN_RE=/\b(explain it back|oral recall|teach it back)\b/i;
 const PROGRESS_RE=/\b(how am i doing|this week|my week|weak topics?|streaks?|my name|what'?s my name|who am i|progress|analyse|analyze|weak|strong|mastery|accuracy|quiz|performance|study|pages|focus|completion|learning|improve|insight|goal|goals|exam|streak|xp|plan)\b/i;
 function history(){return (chat&&chat.messages||[]).filter(m=>m.role==='user'||m.role==='bot').slice(-5,-1).map(m=>({role:m.role==='user'?'user':'assistant',content:String(m.text||'').slice(0,1200)}));}
 async function send(text){
@@ -158,6 +159,10 @@ async function send(text){
   if(!chat)chat=newChatObj();
   addUser(text);busy=true;$('lxaSend').disabled=true;
   try{
+    if(EXPLAIN_RE.test(text)){
+      if(attached){busy=false;await startExplain(false);return;}
+      addBot('Pick the resource you want to explain back (or upload a new one). I will ask you one question about it and check your answer.');openPicker({thenExplain:true});return;
+    }
     if(QUIZ_RE.test(text)){
       if(attached){const n=/\b(10|ten)\b/i.test(text)?10:5;await startQuiz(n);return;}
       addBot('Pick the resource you want to be quizzed on (or upload a new one), and I will make the quiz right here.');openPicker({thenQuiz:true});return;
@@ -180,7 +185,7 @@ async function askAgent(text){
     const payload={action:progress?'home_chat':'chat',request,preferred_name:String((st().preferences&&st().preferences.name)||'').trim()||null,history:history()};
     const data=await window.invokeLucidAgentLocalFirst(payload);
     const out=data.text||(data.result&&data.result.text)||(typeof data.result==='string'?data.result:'');
-    th.done();addBot(out||'I did not get an answer back. Please try again.');
+    th.done();addBot(out||'I did not get an answer back. Please try again.');if(out)recordQuestion('lucid_agent');
   }catch(e){
     th.done();const m=String(e&&e.message||e);
     addBot(/429|quota|rate.?limit/i.test(m)?'The AI is out of free requests for the moment. Your data is safe; please try again in a little while.':'Lucid Agent could not answer: '+m,{label:'Error'});
@@ -267,7 +272,7 @@ async function askResource(text){
     const data=await window.invokeLucidFunction('ai-guide',body);
     let answer=String(data&&data.text||'');
     if(!/^\s*(hi|hello|hey|namaste)\b/i.test(text))answer=answer.replace(/^\s*(hello|hi|hey)[^.!\n]{0,40}[.!]\s*(i'?m here to help[.!]?)?\s*/i,'');
-    th.done();addBot(answer||'The AI Guide returned an empty answer.',{label:'From '+attached.title});
+    th.done();addBot(answer||'The AI Guide returned an empty answer.',{label:'From '+attached.title});if(answer)recordQuestion('lucid_agent_resource');
   }catch(e){th.done();const m=String(e&&e.message||e);addBot(/429|quota|rate.?limit/i.test(m)?'The AI is out of free requests for the moment. Please try again in a little while.':'I could not answer from this resource: '+m,{label:'Error'});}
 }
 
@@ -369,10 +374,11 @@ async function finishQuiz(card,root,msgIndex){
   try{window.scheduleLucidRefresh&&window.scheduleLucidRefresh(400);}catch(_){}
   const pct=total?Math.round(correct/total*100):0;
   res.innerHTML='<div class="lxa-score"><div class="lxa-score-num">'+correct+'/'+total+'</div><div><strong>'+(pct>=80?'Great work!':pct>=50?'Good effort.':'Keep practising.')+' '+pct+'%</strong><p class="muted small-text">'+esc(savedNote)+'</p></div></div>'+
-    '<div class="lxa-score-actions"><button type="button" class="lxa-chip" data-a="again">New quiz on this</button><button type="button" class="lxa-chip" data-a="explain">Explain what I got wrong</button><button type="button" class="lxa-chip" data-a="weak">My weak topics</button></div>';
+    '<div class="lxa-score-actions"><button type="button" class="lxa-chip" data-a="again">New quiz on this</button><button type="button" class="lxa-chip" data-a="explain">Explain what I got wrong</button><button type="button" class="lxa-chip" data-a="weak">My weak topics</button><button type="button" class="lxa-chip" data-a="teach">Explain it back</button></div>';
   if(chat.messages[msgIndex])chat.messages[msgIndex].score=correct;saveChats();
   res.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{
     if(busy)return;const a=b.dataset.a;
+    if(a==='teach'){if(attached)startExplain(true);else openPicker({thenExplain:true});return;}
     if(a==='again'){if(attached)send('Quiz me with 5 new questions on this.');else addBot('Attach the resource again with **+** to get a new quiz.');}
     else if(a==='weak'){const keep=attached;attached=null;send('What are my weak and strong topics, and what should I work on next?').finally(()=>{setAttached(keep);});}
     else{const wrong=card.questions.map((q,i)=>card.answers[i]!=null&&card.answers[i]!==q.ans?('Q: '+q.q+'\nMy answer: '+q.opts[card.answers[i]]+'\nCorrect: '+q.opts[q.ans]):null).filter(Boolean);
@@ -380,6 +386,85 @@ async function finishQuiz(card,root,msgIndex){
       const keep=attached;attached=null;send('Explain these quiz questions I got wrong, simply and briefly:\n\n'+wrong.join('\n\n')).finally(()=>{setAttached(keep);});}
   });
   scrollEnd();
+}
+
+/* ---------- Explain it back, in the chat (2026-12-16, approved by RIKS) ----------
+ * Same flow and server calls as the old Practice > Explain it back panel (newOralQuestion / evaluateOral):
+ * ai-learning 'teach' makes one source-grounded question, ai-learning 'evaluate_recall' checks the answer against the
+ * same source, and the result is recorded as an oral_recall_evaluated learning event, then the learning profile reloads.
+ */
+function recordQuestion(surface){
+  try{if(!uid())return;const rid=attached&&attached.kind!=='catalogue'?attached.id:null;
+    db().rpc('track_learning_event',{p_event_type:'ai_question',p_catalogue_id:null,p_resource_id:rid,p_session_id:null,p_payload:{surface}}).then(r=>{if(!r.error&&window.scheduleLucidRefresh)window.scheduleLucidRefresh(1500);});}catch(_){}
+}
+async function recallContext(set){
+  const list=resourcesOf(attached),pdfs=list.filter(r=>r.type==='pdf'),vids=list.filter(r=>r.type==='video');
+  if(pdfs.length&&attached.kind!=='video'){
+    const selection={resourceIds:pdfs.map(r=>r.resourceId||r.id),catalogueId:attached.kind==='catalogue'?attached.id:null,resources:pdfs};
+    const c=await window.collectLucidPracticeContext(selection);
+    if(!String(c&&c.page_content||'').trim())throw new Error('No extracted text was found in this resource.');
+    return c;
+  }
+  if(vids.length){
+    const v=vids[0];set('Getting the video transcript…');
+    const tr=await videoTranscript(v.resourceId||v.id,v.name,set);
+    if(!tr)throw new Error('A transcript for this video is not ready yet. Please try again in a minute.');
+    return {source_resource_ids:[v.resourceId||v.id],source_titles:[v.name],catalogue_id:null,source_type:'video',video_title:v.name,page_content:String(tr).slice(0,24000)};
+  }
+  throw new Error('This resource has no PDF text or video transcript to explain from.');
+}
+async function startExplain(showUser){
+  if(busy)return;
+  if(!uid()){addBot('Please sign in so Lucid can save your explanation.');return;}
+  if(!attached){openPicker({thenExplain:true});return;}
+  if(!chat)chat=newChatObj();
+  if(showUser)addUser('Explain it back');
+  busy=true;const sendBtn=$('lxaSend');if(sendBtn)sendBtn.disabled=true;
+  const th=addThinking('Preparing a question from '+attached.title+'…');
+  try{
+    const context=await recallContext(th.set);
+    th.set('Writing your question…');
+    const data=await window.callLearningEngine('teach','Generate one challenging but fair open-ended oral-recall question from the supplied source material. Put the question in checkpoints[0].question. Do not use outside facts.',context);
+    const question=data&&data.result&&data.result.checkpoints&&data.result.checkpoints[0]&&data.result.checkpoints[0].question;
+    if(!question)throw new Error('No source-grounded question was returned.');
+    th.done();renderExplainCard(question,context,attached.title);
+  }catch(e){th.done();const m=String(e&&e.message||e);addBot(/429|quota|rate.?limit/i.test(m)?'The AI is out of free requests for the moment. Please try again in a little while.':'I could not prepare an Explain it back question: '+m,{label:'Error'});}
+  finally{busy=false;const i=$('lxaInput');if(sendBtn)sendBtn.disabled=!(i&&i.value.trim());saveChats();}
+}
+function renderExplainCard(question,context,title){
+  const d=addBot('**'+question+'**\n\nAnswer in your own words. I will check it against **'+title+'** and save the result to your progress.',{label:'Explain it back · '+title});
+  const body=d.querySelector('.lxa-body');
+  const box=document.createElement('div');box.className='lxa-explain';
+  box.innerHTML='<textarea class="lxa-explain-input" rows="4" aria-label="Your explanation" placeholder="Explain the idea in your own words…"></textarea><div class="lxa-explain-actions"><button type="button" class="primary-button btn-sm lxa-explain-check">Check my answer</button></div>';
+  body.appendChild(box);scrollEnd();
+  const ta=box.querySelector('textarea'),btn=box.querySelector('.lxa-explain-check');
+  setTimeout(()=>{try{ta.focus();}catch(_){}},60);
+  btn.onclick=async()=>{
+    const answer=ta.value.trim();
+    if(!answer){toast('Write your explanation first.','⚠');ta.focus();return;}
+    if(busy)return;busy=true;btn.disabled=true;ta.disabled=true;
+    addUser(answer);
+    const th=addThinking('Checking your answer against the source…');
+    try{
+      const data=await window.callLearningEngine('evaluate_recall','Evaluate the learner response strictly against the supplied source. Identify missing concepts and unsupported claims. Question: '+question+' Learner response: '+answer,Object.assign({},context,{question,answer}));
+      const result=(data&&data.result)||{};
+      let saved=true;
+      try{const r=await db().rpc('track_learning_event',{p_event_type:'oral_recall_evaluated',p_catalogue_id:context.catalogue_id||null,p_resource_id:(context.source_resource_ids&&context.source_resource_ids[0])||null,p_session_id:null,
+        p_payload:{question,answer,score:result.score,coverage:result.coverage,accuracy:result.accuracy,clarity:result.clarity,missing:result.missing||[]}});if(r&&r.error)throw r.error;}
+      catch(err){saved=false;console.warn('Explain it back not saved:',err&&err.message);}
+      th.done();
+      const text=(typeof window.formatLearningResult==='function'?window.formatLearningResult(result):JSON.stringify(result))+'\n\n'+(saved?'_Saved to your progress._':'_This result could not be saved (connection issue)._');
+      const fb=addBot(text,{label:'Explain it back · feedback'});
+      const acts=document.createElement('div');acts.className='lxa-score-actions';
+      acts.innerHTML='<button type="button" class="lxa-chip" data-a="more">Another question</button><button type="button" class="lxa-chip" data-a="quiz">Quiz me on this</button>';
+      fb.querySelector('.lxa-body').appendChild(acts);
+      acts.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{if(busy)return;if(b.dataset.a==='more')startExplain(false);else if(attached)send('Quiz me with 5 questions on this.');else openPicker({thenQuiz:true});});
+      try{window.lucidMarkLearningActivity&&window.lucidMarkLearningActivity();}catch(_){}
+      try{if(window.loadLucidLearningProfile)window.loadLucidLearningProfile().catch(()=>{});}catch(_){}
+      try{window.scheduleLucidRefresh&&window.scheduleLucidRefresh(800);}catch(_){}
+    }catch(e){th.done();btn.disabled=false;ta.disabled=false;const m=String(e&&e.message||e);addBot(/429|quota|rate.?limit/i.test(m)?'The AI is out of free requests for the moment. Your answer is still in the box; please try again in a little while.':'I could not check your answer: '+m,{label:'Error'});}
+    finally{busy=false;saveChats();scrollEnd();}
+  };
 }
 
 /* ---------- "+" : upload or pick ---------- */
@@ -421,6 +506,7 @@ function openPicker(opts){
     close();setAttached({kind:it.dataset.kind,id:it.dataset.id,title:it.dataset.title});
     if(typeof openPage==='function'&&!document.querySelector('#agent.page.active'))openPage('agent');
     if(opts.thenQuiz&&!busy){send('Quiz me with 5 questions on this.');}
+    else if(opts.thenExplain&&!busy){startExplain(true);}
     else{const i=$('lxaInput');if(i)i.focus();}
   });
   setTimeout(()=>{const s=m.querySelector('.lxa-pick-search');if(s)s.focus();},50);
@@ -458,18 +544,12 @@ function arrangeNav(){
     ['rooms','library','catalogues','reader','video'].forEach(p=>{const it=navItem(nav,p);if(it)learn.appendChild(it);});
     relabel(navItem(nav,'library'),'Resources');
     const pr=navItem(nav,'practice');if(pr)pr.classList.add('lxa-nav-hidden');
-    const ag=navItem(nav,'aiGuide');if(ag){const so=[...more.querySelectorAll('.nav-item')].find(x=>!x.dataset.page);if(so)more.insertBefore(ag,so);else more.appendChild(ag);}
+    // AI Guide does the same job as the Lucid Agent: hide it (node kept so scripts keep working); its routes open the agent.
+    const ag=navItem(nav,'aiGuide');if(ag)ag.classList.add('lxa-nav-hidden');
     if(label&&learn.firstChild!==label)learn.insertBefore(label,learn.firstChild);
     ['analytics','leaderboard'].forEach(p=>{const it=navItem(nav,p);if(it)prog.appendChild(it);});
-    if(!nav.querySelector('.lxa-explain')){
-      const so=[...more.querySelectorAll('.nav-item')].find(x=>!x.dataset.page);
-      const e=document.createElement('button');e.type='button';e.className='nav-item lxa-explain';
-      e.innerHTML='<span class="nav-icon" data-icon="spark" data-size="18" aria-hidden="true"></span><span>Explain it back</span>';
-      e.addEventListener('click',()=>{window.__lxaAllowPractice=true;if(typeof openPage==='function')openPage('practice');
-        const t=document.querySelector('#practice .tab-btn[onclick*="\'oral\'"]');if(t&&typeof switchTab==='function')switchTab('practiceTab','oral',t);
-        if(mobile&&typeof toggleMobileDrawer==='function')toggleMobileDrawer();});
-      if(so)more.insertBefore(e,so);else more.appendChild(e);
-    }
+    // Explain it back now lives in the Lucid Agent chat (chip), not in More.
+    nav.querySelectorAll('.lxa-explain').forEach(x=>x.remove());
     const goals=navItem(nav,'goals');if(goals){const sum=more.querySelector('summary');sum.insertAdjacentElement('afterend',goals);}
     // Recent chats
     if(!nav.querySelector('.lxa-recent')){const r=document.createElement('div');r.className='nav-section lxa-recent';r.innerHTML='<div class="nav-label">Recent chats</div><div class="lxa-recent-list"></div>';more.insertAdjacentElement('afterend',r);}
@@ -505,6 +585,14 @@ function hookOpenPage(){
     // The separate Practice page is no longer in the menu. Without a quiz already loaded there, go to the agent.
     if(pageId==='practice'&&!window.__lxaAllowPractice&&!(typeof quizBank!=='undefined'&&quizBank.length)){
       const r=op.call(this,'agent');setTimeout(()=>{if(!attached){addBotOnce('To practise, attach a resource with **+** and ask me to **quiz you** on it. I will check every answer and save your score.');}},50);return r;
+    }
+    if(pageId==='aiGuide'&&$('agent')){
+      const from=document.querySelector('.page.active'),S=st();let ctx=null;
+      if(from&&from.id==='video'&&S.currentVideoContext&&S.currentVideoContext.resource_id)ctx={kind:'video',id:S.currentVideoContext.resource_id,title:S.currentVideoContext.title||'This video'};
+      else if(S.currentResourceId){const r=books().find(x=>(x.resourceId||x.id)===S.currentResourceId);if(r&&(r.type==='pdf'||r.type==='video'))ctx={kind:r.type,id:r.resourceId||r.id,title:r.name};}
+      const r=op.call(this,'agent');
+      if(ctx&&(!attached||attached.id!==ctx.id)){if(!chat)chat=newChatObj();setAttached(ctx);}
+      return r;
     }
     if(pageId!=='practice')window.__lxaAllowPractice=false;
     const r=op.apply(this,arguments);

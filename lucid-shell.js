@@ -5,7 +5,7 @@
 (function(){
   if(window.__lucidShell)return;window.__lucidShell=true;
   function addCss(href){if(document.querySelector('link[href^="'+href.split('?')[0]+'"]'))return;var l=document.createElement('link');l.rel='stylesheet';l.href=href;document.head.appendChild(l);}
-  addCss('lucid-shell.css?v=2');
+  addCss('lucid-shell.css?v=3');
   function trimVideos(){
     var t=document.getElementById('videoTranscriptInput');var d=t&&t.closest('details');if(d)d.classList.add('lx-shell-hidden');
     var n=document.getElementById('videoNoteList');var c=n&&n.closest('.card');if(c)c.classList.add('lx-shell-hidden');
@@ -129,6 +129,18 @@
     if(side)hide(side);
     var grid=home.querySelector('.lx-today-grid');if(grid)grid.classList.add('lx-today-one');
   }
-  function init(){try{trimToday();}catch(e){console.warn(e);}}
+  // One way to add material (2026-12-16): the top bar always has "Add resource", so the "Start learning / Add resource"
+  // card on Today is hidden while it is in that empty state. The "Continue where you left off" card still shows.
+  function trimStartCard(){
+    var c=document.getElementById('todayContinue');if(!c)return;
+    var k=c.querySelector('.kicker'),start=!!k&&k.textContent.trim()==='Start learning';
+    var top=document.querySelector('.topbar button[onclick*="uploadModal"], header button[onclick*="uploadModal"]');
+    c.classList.toggle('lx-shell-hidden',start&&!!top);
+  }
+  function watchStartCard(){
+    var c=document.getElementById('todayContinue');if(!c||c.__lxStart)return;c.__lxStart=true;trimStartCard();
+    try{new MutationObserver(trimStartCard).observe(c,{childList:true,subtree:true});}catch(_){}
+  }
+  function init(){try{trimToday();}catch(e){console.warn(e);}try{watchStartCard();}catch(e){console.warn(e);}}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();

@@ -121,3 +121,10 @@ html[data-theme="dark"] .lxa-q.is-wrong .lxa-verdict,body.dark .lxa-q.is-wrong .
   .lxa-menu{min-width:240px;}
   .lxa-quiz{padding:12px;}
 }
+/* Explain it back in the chat (2026-12-16) */
+.lxa-explain{margin-top:12px;display:grid;gap:8px;}
+.lxa-explain-input{width:100%;box-sizing:border-box;min-height:96px;resize:vertical;border:1px solid var(--line-strong);border-radius:14px;background:var(--surface);color:var(--ink);font:inherit;font-size:14px;line-height:1.5;padding:10px 12px;}
+.lxa-explain-input:focus{outline:none;border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-soft);}
+.lxa-explain-input:disabled{opacity:.7;}
+.lxa-explain-actions{display:flex;justify-content:flex-end;}
+.lxa-chips{flex-wrap:wrap;}

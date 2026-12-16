@@ -16,12 +16,12 @@
 // (headings, lists, tables, code). Display only; no change to how AI is called.
 (function(){if(window.__lucidFormat||document.querySelector('script[data-lucid-format]'))return;var s=document.createElement('script');s.src='lucid-format.js?v=1';s.setAttribute('data-lucid-format','1');document.head.appendChild(s);})();
 // 2026-12-16 interface trims (approved by RIKS): load lucid-shell.js (flashcards hidden, Videos without transcript/notes).
-(function(){if(document.querySelector('script[data-lucid-shell]'))return;var s=document.createElement('script');s.src='lucid-shell.js?v=2';s.setAttribute('data-lucid-shell','1');document.head.appendChild(s);})();
+(function(){if(document.querySelector('script[data-lucid-shell]'))return;var s=document.createElement('script');s.src='lucid-shell.js?v=3';s.setAttribute('data-lucid-shell','1');document.head.appendChild(s);})();
 // 2026-12-16 video learning tracking + on-demand video transcripts (approved by RIKS 19:11 IST): live study timer from PLAYING,
 // unique-watch % and completion, saved to video_sessions/resource_item_progress/learning_events. No change to how AI is called.
 (function(){if(window.__lucidVideoTracking||document.querySelector('script[data-lucid-vt]'))return;var s=document.createElement('script');s.src='lucid-video-tracking.js?v=1';s.setAttribute('data-lucid-vt','1');document.head.appendChild(s);})();
 // 2026-12-16 Gemini-style home (approved by RIKS): load lucid-agent.js (Lucid Agent chat as the main screen, "+" resource picker, in-chat quizzes, sidebar).
-(function(){if(document.querySelector('script[data-lucid-agent]'))return;var s=document.createElement('script');s.src='lucid-agent.js?v=2';s.setAttribute('data-lucid-agent','1');document.head.appendChild(s);})();
+(function(){if(document.querySelector('script[data-lucid-agent]'))return;var s=document.createElement('script');s.src='lucid-agent.js?v=3';s.setAttribute('data-lucid-agent','1');document.head.appendChild(s);})();
 /* Lucid learner layer.
  * One server-side source of truth (get_learner_state) drives XP, level, streak, weekly progress,
  * goals, achievements, the Getting started checklist, insights and notifications.
@@ -242,7 +242,8 @@ function renderToday(s){
 /* ---------- Getting started checklist ---------- */
 function renderChecklist(s){
   const host=$('gettingStarted');if(!host)return;
-  const items=s.checklist||[];const done=items.filter(i=>i.done).length;
+  // 2026-12-16: AI Guide is now the Lucid Agent; relabel that step (the server key 'ai' still ticks on any AI question event).
+  const items=(s.checklist||[]).map(i=>i&&i.key==='ai'?Object.assign({},i,{label:'Ask Lucid Agent a question',page:'agent'}):i);const done=items.filter(i=>i.done).length;
   const dismissed=s.profile&&s.profile.onboarding&&s.profile.onboarding.checklist_dismissed;
   if(!items.length||dismissed){host.hidden=true;return;}
   host.hidden=false;
@@ -312,7 +313,7 @@ function localInsight(s){
   else findings.push({title:(Number(m.xp)||0).toLocaleString()+' XP · '+(Number(m.streak_days)||0)+'-day streak',detail:'Awarded automatically from recorded activity.',tone:'neutral'});
   if(!Number(m.quizzes_submitted))actions.push({label:'Take a practice quiz',detail:'Five questions from one of your sources.',page:'practice'});
   if(Number(sig.minutes_left)>0)actions.push({label:'Plan a focus session',detail:fmtMinutes(sig.minutes_left)+' left this week.',page:'reader'});
-  actions.push({label:'Ask the AI Guide for a plan',detail:'Based on your recorded progress.',page:'aiGuide'});
+  actions.push({label:'Ask Lucid Agent for a plan',detail:'Based on your recorded progress.',page:'agent'});
   return {findings:findings.slice(0,3),actions:actions.slice(0,3)};
 }
 window.generateLucidProgressInsight=async function(force){
@@ -572,7 +573,7 @@ const GOAL_OPTIONS=[{m:60,label:'1 hour',sub:'Light'},{m:150,label:'2.5 hours',s
 const STYLES=[{v:'Gentle',d:'Encouraging and patient'},{v:'Direct',d:'Short and to the point'},{v:'Academic',d:'Rigorous, with definitions'},{v:'Casual',d:'Relaxed and conversational'}];
 const GUIDES={
   exam:{title:'Exam preparation',steps:[['Add your syllabus PDFs','library','upload'],['Generate a practice quiz per chapter','practice','quiz'],['Review weak concepts in Insights','analytics','chart'],['Set a goal for exam day','goals','goal'],['Check the exam countdown on Today','home','calendar']]},
-  course:{title:'Studying a course',steps:[['Create a catalogue for the course','catalogues','catalogue'],['Read in the reading room with the focus timer','reader','reader'],['Highlight and annotate key ideas','reader','book'],['Ask the AI Guide when something is unclear','aiGuide','spark']]},
+  course:{title:'Studying a course',steps:[['Create a catalogue for the course','catalogues','catalogue'],['Read in the reading room with the focus timer','reader','reader'],['Highlight and annotate key ideas','reader','book'],['Ask Lucid Agent when something is unclear','agent','spark']]},
   video:{title:'Learning from YouTube',steps:[['Import a video or playlist','video','video'],['Take timestamped notes while watching','video','clock'],['Summarise with AI from the transcript','video','spark'],['Quiz yourself on the video','video','quiz']]},
   skill:{title:'Building a skill',steps:[['Set a measurable goal','goals','goal'],['Add learning material','library','upload'],['Practise with a quiz','practice','quiz'],['Track progress in Insights','analytics','trend']]},
   habit:{title:'Building a study habit',steps:[['Choose a weekly time goal in Settings','settings','clock'],['Start one 25-minute focus session','reader','zap'],['Study a little every day to grow your streak','home','flame'],['Check achievements for your next milestone','rewards','award']]}

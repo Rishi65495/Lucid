@@ -1,3 +1,17 @@
+// 2026-12-16 AI request de-duplication (approved by RIKS): an identical edge-function call that is already in flight
+// (same function + same body, e.g. a double click or a re-render) shares the first request instead of sending a second
+// one. Different requests, timeouts, the local Ollama bridge and every caller stay exactly as they were.
+(function(){
+  if(typeof window.invokeLucidFunction!=='function'||window.invokeLucidFunction.__lucidDedup)return;
+  const sendOnce=window.invokeLucidFunction, inflight=new Map();
+  window.invokeLucidFunction=function(name,body){
+    let key; try{key=String(name)+'|'+JSON.stringify(body||{});}catch(_){return sendOnce(name,body);}
+    if(inflight.has(key))return inflight.get(key);
+    const pending=sendOnce(name,body).finally(()=>inflight.delete(key));
+    inflight.set(key,pending); return pending;
+  };
+  window.invokeLucidFunction.__lucidDedup=true;
+})();
 /* Lucid learner layer.
  * One server-side source of truth (get_learner_state) drives XP, level, streak, weekly progress,
  * goals, achievements, the Getting started checklist, insights and notifications.

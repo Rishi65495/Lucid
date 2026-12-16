@@ -1796,3 +1796,19 @@ window.deleteLucidResource = async function(resourceId){
   if(window.loadLucidDashboardMetrics)await window.loadLucidDashboardMetrics();
   return {title:owned.data.title,storageWarning};
 };
+window.deleteSelectedLucidResources = async function(resourceIds){
+  if(!lucidSession?.user)throw new Error('Sign in first.');
+  const ids=[...new Set((resourceIds||[]).filter(Boolean))];
+  if(!ids.length)throw new Error('Select at least one resource.');
+  const owned=await lucidSupabase.from('lucid_resources').select('id').eq('owner_id',lucidSession.user.id).in('id',ids);
+  if(owned.error)throw owned.error;
+  if((owned.data||[]).length!==ids.length)throw new Error('One or more selected resources are not owned by your account. Nothing was deleted.');
+  const deleted=[],failed=[];
+  for(const id of ids){
+    const item=(state.uploadedBooks||[]).find(x=>(x.resourceId||x.id)===id);
+    try{const result=await window.deleteLucidResource(id);deleted.push({id,title:result.title||item?.name||'Resource',storageWarning:result.storageWarning||''});}
+    catch(error){failed.push({id,title:item?.name||'Resource',error:error?.message||'Unknown deletion error'});}
+  }
+  return {deleted,failed};
+};
+

@@ -663,6 +663,7 @@ textarea{min-height:75px;resize:vertical;}
 </style>
 <link rel="stylesheet" href="lucid-ui.css" />
 <link rel="stylesheet" href="lucid-minimal.css" />
+<link rel="stylesheet" href="lucid-studio.css" />
 </head>
 <body>
 <div class="auth-gate" id="authGate" role="dialog" aria-modal="true" aria-labelledby="authTitle"><div class="auth-card"><div class="auth-brand"><div class="auth-brand-mark">L</div><div><div class="brand-name">Lucid</div><span class="brand-subtitle">your learning space</span></div></div><h1 id="authTitle">Welcome back.</h1><p id="authDescription">Sign in to securely access your learning workspace and AI agents.</p><form id="authForm" onsubmit="handleAuthSubmit(event)"><label>Email address<input id="authEmail" type="email" autocomplete="email" placeholder="you@example.com" required /></label><label>Password<input id="authPassword" type="password" autocomplete="current-password" minlength="8" placeholder="At least 8 characters" required /></label><button class="primary-button full-width" id="authSubmit" type="submit">Sign in</button></form><button class="auth-switch" id="authModeSwitch" type="button" onclick="toggleAuthMode()">New to Lucid? Create an account</button><p class="auth-message" id="authMessage" aria-live="polite"></p></div></div>
@@ -935,10 +936,16 @@ textarea{min-height:75px;resize:vertical;}
     <!-- ══ VIDEO CLASSROOM ══ -->
     <section class="page" id="video">
       <div class="page-heading">
-        <div><h1>Videos.</h1><p class="muted small-text">Watch imported lessons, take timestamped notes, ask AI.</p></div>
-        <button class="primary-button" onclick="openModal('videoImportModal')"><span data-icon="plus" data-size="15" aria-hidden="true"></span> Import video / playlist</button>
+        <div><h1>Videos.</h1><p class="muted small-text">Paste a YouTube link to watch, take notes and quiz yourself.</p></div>
+        <div class="lx-tabs" role="tablist" aria-label="Videos"><button type="button" role="tab" class="active" aria-selected="true" data-vtab="watch" onclick="setLucidVideoTab('watch')">Watch</button><button type="button" role="tab" aria-selected="false" data-vtab="history" onclick="setLucidVideoTab('history')">History</button></div>
       </div>
-      <details class="card mn-more mn-video-import"><summary>Paste a YouTube link</summary><div class="mn-more-body">
+      <div id="lxVideoWatch">
+      <form class="card lx-paste" id="lxPasteForm" autocomplete="off">
+        <label class="lx-paste-label" for="lxPasteInput">Paste a YouTube video or playlist link</label>
+        <div class="lx-paste-row"><input id="lxPasteInput" type="url" inputmode="url" placeholder="https://www.youtube.com/watch?v=…  or a playlist link" aria-describedby="videoImportStatus"><button class="primary-button" type="submit" id="lxPasteBtn">Open</button></div>
+        <div class="lx-paste-foot"><label class="lx-inline-select">Save to<select id="lxPasteCatalogue" aria-label="Save to catalogue"><option value="">No catalogue</option></select></label><span class="muted small-text" id="videoImportStatus" aria-live="polite">The video opens here. Earlier videos stay in History.</span></div>
+      </form>
+      <details class="card mn-more mn-video-import" hidden><summary>Paste a YouTube link</summary><div class="mn-more-body">
         <div class="form-row" style="align-items:end;">
           <label class="form-label" style="flex:1;">YouTube video or playlist URL
             <input id="videoUrlInput" type="url" placeholder="https://www.youtube.com/watch?v=… or playlist URL">
@@ -946,9 +953,9 @@ textarea{min-height:75px;resize:vertical;}
           <label class="form-label">Save to catalogue<select id="videoPageCatalogue"><option value="">No catalogue</option></select></label>
           <button class="primary-button" onclick="loadYoutubeURL(document.getElementById('videoUrlInput').value)">Import</button>
         </div>
-        <p class="muted small-text" id="videoImportStatus" aria-live="polite">Importing a playlist requires a configured YouTube Data API key. Single videos can be imported using their public metadata.</p>
       </div></details>
-      <div class="grid reader-layout">
+      <div class="card lx-video-empty" id="lxVideoEmpty"><span class="lx-video-empty-ic" data-icon="video" data-size="22" aria-hidden="true"></span><strong>No video open</strong><p class="muted small-text">Paste a link above, or reopen one from <button type="button" class="lx-link" onclick="setLucidVideoTab('history')">History</button>.</p></div>
+      <div class="grid reader-layout" id="lxVideoStage" hidden>
         <div>
           <div class="card card-padding">
             <div class="section-row" style="margin-top:0;">
@@ -956,7 +963,7 @@ textarea{min-height:75px;resize:vertical;}
               <span class="tag" id="videoTranscriptStatus">Transcript unavailable</span>
             </div>
             <div id="youtubePlayerWrapper" style="background:#1a1a2e;border-radius:16px;overflow:hidden;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;color:rgba(255,255,255,.7);">
-              <div style="font-size:34px;">▶</div><strong style="color:white;">No video loaded</strong><span class="small-text">Pick a lesson from your playlist</span>
+              <div style="font-size:34px;">▶</div><strong style="color:white;">No video loaded</strong><span class="small-text">Loading the video…</span>
             </div>
             <div id="videoPlayerHost" style="display:none;border-radius:16px;overflow:hidden;aspect-ratio:16/9;background:#000;">
               <div id="ytPlayerMount" style="width:100%;height:100%;"></div>
@@ -984,13 +991,20 @@ textarea{min-height:75px;resize:vertical;}
         </div>
         <aside class="reader-sidebar">
           <div class="card side-panel">
-            <div class="panel-heading"><h3>Playlist</h3><span class="panel-count" id="videoPlaylistCount">0</span></div>
+            <div class="panel-heading"><h3 id="lxPlaylistHeading">Now open</h3><span class="panel-count" id="videoPlaylistCount">0</span></div>
             <div id="videoPlaylistTitle" class="muted small-text" style="margin-bottom:8px;">No playlist selected</div>
             <div class="progress-track" style="margin:4px 0 2px;"><span class="progress-fill" id="videoProgressBar" style="width:0%"></span></div>
             <div class="progress-label" style="margin-bottom:12px;"><span id="videoProgressLabel">0 of 0 completed</span><span><span id="videoWatchedTime">0m</span> · <span id="videoProgressPercent">0%</span></span></div>
             <div id="videoPlaylistList" style="display:grid;gap:6px;max-height:420px;overflow-y:auto;"><p class="muted small-text">Your imported lessons will appear here.</p></div>
           </div>
         </aside>
+      </div>
+      </div>
+      <div id="lxVideoHistory" hidden>
+        <div class="card lx-history">
+          <div class="lx-history-head"><div><h3>History</h3><p class="muted small-text">Every video and playlist you have added. Open one to continue.</p></div><input id="lxHistorySearch" type="search" placeholder="Search history" aria-label="Search video history"></div>
+          <div id="lxVideoHistoryList" class="lx-history-list"></div>
+        </div>
       </div>
     </section>
 
@@ -2287,6 +2301,7 @@ resetTimer();
 </script>
 <script src="lucid-integration.js"></script>
 <script src="lucid-learner.js"></script>
+<script src="lucid-videos.js"></script>
 <script>/* Minimal nav: open the "More" group when one of its pages is active. */
 (function(){var o=window.openPage;if(typeof o!=='function')return;function sync(){document.querySelectorAll('.nav-more').forEach(function(d){if(d.querySelector('.nav-item.active'))d.open=true;});}
 window.openPage=function(){var r=o.apply(this,arguments);try{sync();}catch(_){}return r;};})();</script>

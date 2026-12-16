@@ -17,6 +17,9 @@
 (function(){if(window.__lucidFormat||document.querySelector('script[data-lucid-format]'))return;var s=document.createElement('script');s.src='lucid-format.js?v=1';s.setAttribute('data-lucid-format','1');document.head.appendChild(s);})();
 // 2026-12-16 interface trims (approved by RIKS): load lucid-shell.js (flashcards hidden, Videos without transcript/notes).
 (function(){if(document.querySelector('script[data-lucid-shell]'))return;var s=document.createElement('script');s.src='lucid-shell.js?v=1';s.setAttribute('data-lucid-shell','1');document.head.appendChild(s);})();
+// 2026-12-16 video learning tracking + on-demand video transcripts (approved by RIKS 19:11 IST): live study timer from PLAYING,
+// unique-watch % and completion, saved to video_sessions/resource_item_progress/learning_events. No change to how AI is called.
+(function(){if(window.__lucidVideoTracking||document.querySelector('script[data-lucid-vt]'))return;var s=document.createElement('script');s.src='lucid-video-tracking.js?v=1';s.setAttribute('data-lucid-vt','1');document.head.appendChild(s);})();
 /* Lucid learner layer.
  * One server-side source of truth (get_learner_state) drives XP, level, streak, weekly progress,
  * goals, achievements, the Getting started checklist, insights and notifications.

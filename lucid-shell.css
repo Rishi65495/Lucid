@@ -1,0 +1,6 @@
+/* 2026-12-16 Lucid trims (approved by RIKS):
+   - Flashcards removed from the interface (cards stay saved in the database; nothing is deleted).
+   - Videos page without transcript and timestamped notes (the transcript still loads in the background for AI and quizzes). */
+#practice .tab-btn[onclick*="'flashcards'"],
+#practiceTab-flashcards,
+.lx-shell-hidden{display:none!important;}

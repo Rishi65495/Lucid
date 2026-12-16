@@ -112,7 +112,7 @@ function focusSuggestions(exam,s){
   const weak=(sig.weak_concepts||[]).filter(w=>w&&w.name);
   if(left!==null&&left>=0&&left<=7)out.push({icon:'quiz',text:'Final stretch: take a full quiz on each subject and revise mistakes.',page:'practice',cta:'Practice'});
   if(weak.length)out.push({icon:'target',text:'Revise '+weak[0].name+' — mastery '+Math.round(Number(weak[0].mastery)||0)+'%.',page:'practice',cta:'Practice'});
-  if(Number(sig.reviews_due)>0)out.push({icon:'layers',text:sig.reviews_due+' flashcard review'+(sig.reviews_due==1?'':'s')+' due.',page:'practice',cta:'Review'});
+  if(Number(sig.reviews_due)>0)out.push({icon:'layers',text:sig.reviews_due+' review'+(sig.reviews_due==1?'':'s')+' due.',page:'practice',cta:'Review'});
   const subs=(exam&&exam.subjects)||[];
   if(subs.length){const today=subs[Math.floor(Date.now()/DAY)%subs.length];out.push({icon:'book',text:'Today\'s subject: '+today+'.',page:'library',cta:'Open library'});}
   const minsLeft=Number(sig.minutes_left)||0,daysWeek=Math.max(1,Number(sig.days_left_in_week)||1);

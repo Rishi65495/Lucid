@@ -15,6 +15,8 @@
 // 2026-12-16 AI answer formatting (approved by RIKS): load lucid-format.js, which shows AI answers as clean formatted text
 // (headings, lists, tables, code). Display only; no change to how AI is called.
 (function(){if(window.__lucidFormat||document.querySelector('script[data-lucid-format]'))return;var s=document.createElement('script');s.src='lucid-format.js?v=1';s.setAttribute('data-lucid-format','1');document.head.appendChild(s);})();
+// 2026-12-16 interface trims (approved by RIKS): load lucid-shell.js (flashcards hidden, Videos without transcript/notes).
+(function(){if(document.querySelector('script[data-lucid-shell]'))return;var s=document.createElement('script');s.src='lucid-shell.js?v=1';s.setAttribute('data-lucid-shell','1');document.head.appendChild(s);})();
 /* Lucid learner layer.
  * One server-side source of truth (get_learner_state) drives XP, level, streak, weekly progress,
  * goals, achievements, the Getting started checklist, insights and notifications.
@@ -272,7 +274,7 @@ function renderInsight(insight,s){
     ins=s?localInsight(s):null;
     if(status)status.textContent='Quick summary from your recorded activity. Refresh for a deeper AI analysis.';
   }else if(status){
-    status.textContent='Updated '+relTime(ins.generated_at)+' · '+(ins.source==='gemini'?'AI analysis of your recorded activity':'Computed from your recorded activity')+' · refreshes every 24 hours';
+    status.textContent='Updated '+relTime(ins.generated_at)+' · '+(ins.source==='gemini'?'AI analysis of your recorded activity':'Computed from your recorded activity')+' · updates after new activity';
   }
   shownInsight=ins;
   targets.forEach(t=>{t.innerHTML=ins?insightHTML(ins):'<p class="muted small-text">Insights appear once Lucid has some recorded activity.</p>';bindInsightActions(t);});
@@ -330,6 +332,9 @@ window.generateLucidProgressInsight=async function(force){
     }else if(status)status.textContent='Could not generate insights: '+error.message;
   }finally{if(button){button.disabled=false;if(button.dataset.label)button.innerHTML=button.dataset.label;}}
 };
+
+// 2026-12-16 Insights auto-update (lucid-shell.js) reuses these renderers.
+window.__lucidInsightApi={render:function(i,st){return renderInsight(i,st);},local:function(st){return localInsight(st);}};
 
 /* ---------- Achievements ---------- */
 window.loadLucidAchievements=async function(){
@@ -564,7 +569,7 @@ const GUIDES={
   exam:{title:'Exam preparation',steps:[['Add your syllabus PDFs','library','upload'],['Generate a practice quiz per chapter','practice','quiz'],['Review weak concepts in Insights','analytics','chart'],['Set a goal for exam day','goals','goal'],['Check the exam countdown on Today','home','calendar']]},
   course:{title:'Studying a course',steps:[['Create a catalogue for the course','catalogues','catalogue'],['Read in the reading room with the focus timer','reader','reader'],['Highlight and annotate key ideas','reader','book'],['Ask the AI Guide when something is unclear','aiGuide','spark']]},
   video:{title:'Learning from YouTube',steps:[['Import a video or playlist','video','video'],['Take timestamped notes while watching','video','clock'],['Summarise with AI from the transcript','video','spark'],['Quiz yourself on the video','video','quiz']]},
-  skill:{title:'Building a skill',steps:[['Set a measurable goal','goals','goal'],['Add learning material','library','upload'],['Practise with flashcards','practice','layers'],['Track progress in Insights','analytics','trend']]},
+  skill:{title:'Building a skill',steps:[['Set a measurable goal','goals','goal'],['Add learning material','library','upload'],['Practise with a quiz','practice','quiz'],['Track progress in Insights','analytics','trend']]},
   habit:{title:'Building a study habit',steps:[['Choose a weekly time goal in Settings','settings','clock'],['Start one 25-minute focus session','reader','zap'],['Study a little every day to grow your streak','home','flame'],['Check achievements for your next milestone','rewards','award']]}
 };
 let ob={step:0,data:{}};

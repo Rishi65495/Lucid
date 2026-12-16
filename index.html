@@ -754,6 +754,7 @@ textarea{min-height:75px;resize:vertical;}
 
       <div class="lx-today-grid">
         <div class="lx-today-main">
+          <div id="lxExamToday" hidden></div>
           <div class="card card-padding mn-week">
             <div class="lx-card-head"><h3>This week</h3><button type="button" class="lx-link" onclick="openPage('analytics')">See insights</button></div>
             <div class="mn-week-stats">
@@ -1253,6 +1254,10 @@ textarea{min-height:75px;resize:vertical;}
       </div>
       <div class="mn-settings">
         <div class="card card-padding">
+          <h3 class="mn-card-title">Study mode</h3>
+          <div id="lxStudyModeSettings"><p class="muted small-text">Sign in to choose general or exam-specific study.</p></div>
+        </div>
+        <div class="card card-padding">
           <h3 class="mn-card-title">Learning</h3>
           <div class="form-stack">
             <label class="form-label">Your name<input id="prefName" value="" maxlength="80" autocomplete="name" /></label>
@@ -1420,6 +1425,7 @@ textarea{min-height:75px;resize:vertical;}
     <div class="form-stack">
       <label class="form-label">Catalogue name<input id="catName" placeholder="e.g. JavaScript Mastery 2026" /></label>
       <label class="form-label">Goal / deadline<input id="catGoal" placeholder="e.g. Complete by December for exam" /></label>
+      <label class="form-label" id="lxCatExamWrap" hidden>Linked exam<select id="lxCatExam"><option value="">General (no exam)</option></select></label>
       <label class="form-label">Icon / emoji<input id="catIcon" placeholder="📐" maxlength="4" style="width:80px;" /></label>
       <button class="primary-button full-width" onclick="createCatalogue()">Create catalogue →</button>
     </div>
@@ -1431,6 +1437,8 @@ textarea{min-height:75px;resize:vertical;}
   <div class="modal">
     <div class="modal-header"><h2>Add a goal</h2><button class="close-button" type="button" aria-label="Close" onclick="closeModal('goalModal')">×</button></div>
     <div class="form-stack">
+      <label class="form-label" id="lxGoalExamWrap" hidden>For<select id="lxGoalExam"><option value="">General (no exam)</option></select></label>
+      <div class="lx-suggest" id="lxGoalSuggest" hidden></div>
       <label class="form-label">Goal description<input id="goalDesc" placeholder="e.g. Complete Cyber Security by November" /></label>
       <div class="form-row">
         <label class="form-label">Type<select id="goalType"><option>Resource completion</option><option>Mastery target</option><option>Focus hours</option><option>Quiz accuracy</option><option>Milestone</option></select></label>
@@ -2302,6 +2310,7 @@ resetTimer();
 <script src="lucid-integration.js"></script>
 <script src="lucid-learner.js"></script>
 <script src="lucid-videos.js"></script>
+<script src="lucid-exam.js"></script>
 <script src="lucid-rooms.js"></script>
 <script>/* Minimal nav: open the "More" group when one of its pages is active. */
 (function(){var o=window.openPage;if(typeof o!=='function')return;function sync(){document.querySelectorAll('.nav-more').forEach(function(d){if(d.querySelector('.nav-item.active'))d.open=true;});}

@@ -544,7 +544,7 @@ const PURPOSES=[
 const GOAL_OPTIONS=[{m:60,label:'1 hour',sub:'Light'},{m:150,label:'2.5 hours',sub:'Steady'},{m:300,label:'5 hours',sub:'Serious'},{m:600,label:'10 hours',sub:'Intensive'}];
 const STYLES=[{v:'Gentle',d:'Encouraging and patient'},{v:'Direct',d:'Short and to the point'},{v:'Academic',d:'Rigorous, with definitions'},{v:'Casual',d:'Relaxed and conversational'}];
 const GUIDES={
-  exam:{title:'Exam preparation',steps:[['Add your syllabus PDFs','library','upload'],['Generate a practice quiz per chapter','practice','quiz'],['Review weak concepts in Insights','analytics','chart'],['Set a goal for exam day','goals','goal']]},
+  exam:{title:'Exam preparation',steps:[['Add your syllabus PDFs','library','upload'],['Generate a practice quiz per chapter','practice','quiz'],['Review weak concepts in Insights','analytics','chart'],['Set a goal for exam day','goals','goal'],['Check the exam countdown on Today','home','calendar']]},
   course:{title:'Studying a course',steps:[['Create a catalogue for the course','catalogues','catalogue'],['Read in the reading room with the focus timer','reader','reader'],['Highlight and annotate key ideas','reader','book'],['Ask the AI Guide when something is unclear','aiGuide','spark']]},
   video:{title:'Learning from YouTube',steps:[['Import a video or playlist','video','video'],['Take timestamped notes while watching','video','clock'],['Summarise with AI from the transcript','video','spark'],['Quiz yourself on the video','video','quiz']]},
   skill:{title:'Building a skill',steps:[['Set a measurable goal','goals','goal'],['Add learning material','library','upload'],['Practise with flashcards','practice','layers'],['Track progress in Insights','analytics','trend']]},
@@ -563,11 +563,15 @@ function obModal(){
   }
   return m;
 }
-function captureOb(){const n=$('obName');if(n)ob.data.display_name=String(n.value||'').trim();}
+function captureOb(){const n=$('obName');if(n)ob.data.display_name=String(n.value||'').trim();
+  const en=$('obExamName'),ed=$('obExamDate'),es=$('obExamSubjects');
+  if(en)ob.data.exam_name=String(en.value||'').trim();if(ed)ob.data.exam_date=ed.value||'';if(es)ob.data.exam_subjects=String(es.value||'').trim();}
 function validateOb(){
   captureOb();
   if(ob.step===0&&!ob.data.display_name){toast('Tell Lucid what to call you.','⚠');return false;}
-  if(ob.step===1&&!ob.data.purpose){toast('Choose what brings you to Lucid.','⚠');return false;}
+  if(ob.step===1&&!ob.data.study_mode){toast('Choose general or exam-specific study.','⚠');return false;}
+  if(ob.step===1&&ob.data.study_mode==='exam'&&!ob.data.exam_name){toast('Enter the exam you are preparing for.','⚠');const i=$('obExamName');if(i)i.focus();return false;}
+  if(ob.step===1&&ob.data.study_mode==='general'&&!ob.data.purpose){toast('Choose what brings you to Lucid.','⚠');return false;}
   return true;
 }
 function choice(list,sel,attr){return list.map(o=>'<button type="button" class="lx-choice'+(sel===o.key?' active':'')+'" data-'+attr+'="'+esc(o.key)+'" aria-pressed="'+(sel===o.key?'true':'false')+'">'+(o.icon?'<span class="lx-choice-icon">'+icon(o.icon,20)+'</span>':'')+'<span class="lx-choice-text"><strong>'+esc(o.title)+'</strong><small>'+esc(o.desc)+'</small></span></button>').join('');}
@@ -580,8 +584,18 @@ function renderOb(){
     body.innerHTML='<div class="lx-ob-mark">'+icon('compass',26)+'</div><div class="kicker">Welcome to Lucid · 1 of 5</div><h2 id="obTitle">Your personal learning space.</h2><p class="muted">Lucid turns your PDFs and videos into focused study sessions, quizzes and honest progress. Everything you see is computed from what you actually do.</p><label class="form-label">What should we call you?<input id="obName" maxlength="80" autocomplete="name" value="'+esc(ob.data.display_name||'')+'"></label>';
     setTimeout(()=>{const i=$('obName');if(i)i.focus();},50);
   }else if(s===1){
-    body.innerHTML='<div class="kicker">Your purpose · 2 of 5</div><h2 id="obTitle">What brings you to Lucid?</h2><p class="muted">Your Today page and guide will be tailored to it.</p><div class="lx-choices">'+choice(PURPOSES,ob.data.purpose,'purpose')+'</div>';
+    const mode=ob.data.study_mode;
+    const modes=[{key:'general',icon:'book',title:'General study',desc:'Learn at your own pace'},{key:'exam',icon:'graduation',title:'Exam-specific',desc:'Prepare for a particular exam'}];
+    let extra='';
+    if(mode==='exam'){
+      extra='<div class="lx-ob-exam"><label class="form-label">Which exam?<input id="obExamName" list="obExamList" maxlength="120" placeholder="e.g. GATE, NEET UG, MCA semester exam" autocomplete="off"></label><datalist id="obExamList">'+['JEE Main','JEE Advanced','NEET UG','GATE','CAT','UPSC CSE Prelims','SSC CGL','CUET UG','NIMCET (MCA entrance)','University semester exam','Class 12 board exams','Class 10 board exams'].map(x=>'<option value="'+esc(x)+'"></option>').join('')+'</datalist><div class="form-row"><label class="form-label">Exam date<input id="obExamDate" type="date" min="'+new Date().toISOString().slice(0,10)+'"></label><label class="form-label">Subjects <span class="muted">(optional)</span><input id="obExamSubjects" maxlength="600" placeholder="e.g. DBMS, OS, Java"></label></div></div>';
+    }else if(mode==='general'){
+      extra='<p class="muted small-text" style="margin:14px 0 8px">What brings you to Lucid?</p><div class="lx-choices">'+choice(PURPOSES.filter(x=>x.key!=='exam'),ob.data.purpose,'purpose')+'</div>';
+    }
+    body.innerHTML='<div class="kicker">Your purpose · 2 of 5</div><h2 id="obTitle">How are you studying?</h2><p class="muted">Your Today page and guide will be tailored to it. You can change this later in Settings.</p><div class="lx-choices two">'+choice(modes,mode,'mode')+'</div>'+extra;
+    body.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{captureOb();ob.data.study_mode=b.dataset.mode;if(b.dataset.mode==='exam')ob.data.purpose='exam';else if(ob.data.purpose==='exam')ob.data.purpose=null;renderOb();});
     body.querySelectorAll('[data-purpose]').forEach(b=>b.onclick=()=>{ob.data.purpose=b.dataset.purpose;renderOb();});
+    const en=$('obExamName');if(en){en.value=ob.data.exam_name||'';$('obExamDate').value=ob.data.exam_date||'';$('obExamSubjects').value=ob.data.exam_subjects||'';setTimeout(()=>{if(!en.value)en.focus();},50);}
   }else if(s===2){
     if(!ob.data.weekly_goal)ob.data.weekly_goal=150;
     const opts=GOAL_OPTIONS.map(o=>({key:String(o.m),title:o.label+' a week',desc:o.sub}));
@@ -601,6 +615,11 @@ function renderOb(){
 async function finishOnboarding(skipped){
   captureOb();
   const payload=skipped?{skipped_at:new Date().toISOString()}:Object.assign({},ob.data,{completed_at:new Date().toISOString(),weekly_goal:String(ob.data.weekly_goal||150)});
+  delete payload.exam_name;delete payload.exam_date;delete payload.exam_subjects;
+  if(!skipped&&ob.data.study_mode==='exam'&&ob.data.exam_name&&window.saveLucidExam){
+    try{const ex=await window.saveLucidExam({name:ob.data.exam_name,exam_date:ob.data.exam_date||null,subjects:ob.data.exam_subjects||''},ob.data.exam_id||null);payload.exam_id=ex.id;ob.data.exam_id=ex.id;}
+    catch(e){toast('Could not save your exam: '+(e.message||e),'⚠');return;}
+  }
   if(!skipped&&payload.coaching_mode&&typeof state!=='undefined'){state.coachMode=payload.coaching_mode;if(typeof saveState==='function')saveState();}
   try{await saveOnboarding(payload);}catch(_){return;}
   closeModal('onboardingModal');
@@ -614,7 +633,8 @@ async function finishOnboarding(skipped){
 }
 window.openLucidOnboarding=function(){
   const p=(learner&&learner.profile)||{},o=p.onboarding||{};
-  ob={step:0,data:{display_name:p.display_name||'',purpose:o.purpose,weekly_goal:Number(p.weekly_goal)||150,coaching_mode:p.coaching_mode?p.coaching_mode.charAt(0).toUpperCase()+p.coaching_mode.slice(1):'Gentle',study_time:o.study_time||''}};
+  ob={step:0,data:{display_name:p.display_name||'',purpose:o.purpose,weekly_goal:Number(p.weekly_goal)||150,coaching_mode:p.coaching_mode?p.coaching_mode.charAt(0).toUpperCase()+p.coaching_mode.slice(1):'Gentle',study_time:o.study_time||'',study_mode:o.study_mode||null,exam_id:o.exam_id||null}};
+  const ex=window.getLucidActiveExam&&window.getLucidActiveExam();if(ex&&ob.data.study_mode==='exam'){ob.data.exam_name=ex.name;ob.data.exam_date=ex.exam_date||'';ob.data.exam_subjects=(ex.subjects||[]).join(', ');ob.data.exam_id=ex.id;}
   obModal();renderOb();openModal('onboardingModal');
 };
 let obChecked=false;

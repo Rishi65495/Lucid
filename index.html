@@ -2001,6 +2001,8 @@ function updateLucidLibraryBulkToolbar(){
 function renderUploadedBooks(){
   const lib=document.getElementById('libraryBooks');if(!lib)return;
   const books=state.uploadedBooks||[];
+  const currentIds=new Set(books.map(x=>x.resourceId||x.id));
+  window.lucidLibrarySelection.forEach(id=>{if(!currentIds.has(id))window.lucidLibrarySelection.delete(id);});
   let bulkBar=document.getElementById('libraryBulkSelectionBar');
   if(!bulkBar){
     bulkBar=document.createElement('div');bulkBar.id='libraryBulkSelectionBar';

@@ -1987,9 +1987,30 @@ async function uploadBook() {
   }catch(error){if(status)status.textContent='Upload failed: '+error.message;showToast('PDF upload failed: '+error.message,'⚠');}
   finally{if(button){button.disabled=false;button.textContent='Add to library →';}}
 }
+window.lucidLibrarySelection=window.lucidLibrarySelection||new Set();
+function updateLucidLibraryBulkToolbar(){
+  const lib=document.getElementById('libraryBooks'),bar=document.getElementById('libraryBulkSelectionBar');if(!lib||!bar)return;
+  const checks=Array.from(lib.querySelectorAll('[data-library-resource-select]'));
+  const selected=checks.filter(x=>x.checked).length;
+  const count=bar.querySelector('[data-selected-count]'),all=bar.querySelector('[data-select-all]'),del=bar.querySelector('[data-bulk-delete]');
+  if(count)count.textContent=window.lucidLibrarySelection.size+' selected';
+  if(all){const visible=checks.filter(x=>x.closest('.book-card')?.style.display!=='none');all.checked=visible.length>0&&visible.every(x=>window.lucidLibrarySelection.has(x.value));all.indeterminate=visible.some(x=>window.lucidLibrarySelection.has(x.value))&&!all.checked;}
+  if(del){del.disabled=!window.lucidLibrarySelection.size;del.textContent=window.lucidLibrarySelection.size?'Delete selected ('+window.lucidLibrarySelection.size+')':'Delete selected';}
+  bar.style.display=checks.length?'flex':'none';
+}
 function renderUploadedBooks(){
   const lib=document.getElementById('libraryBooks');if(!lib)return;
   const books=state.uploadedBooks||[];
+  let bulkBar=document.getElementById('libraryBulkSelectionBar');
+  if(!bulkBar){
+    bulkBar=document.createElement('div');bulkBar.id='libraryBulkSelectionBar';
+    bulkBar.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 14px;margin:0 0 14px;border:1px solid var(--line);border-radius:14px;background:var(--paper-2);';
+    bulkBar.innerHTML='<label style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;cursor:pointer;"><input type="checkbox" data-select-all style="accent-color:var(--forest)"> Select all visible</label><span class="muted small-text" data-selected-count>0 selected</span><div style="display:flex;gap:8px;"><button type="button" class="ghost-button btn-sm" data-clear-selection>Clear</button><button type="button" class="danger-button btn-sm" data-bulk-delete disabled>Delete selected</button></div>';
+    lib.parentNode.insertBefore(bulkBar,lib);
+    bulkBar.querySelector('[data-select-all]').onchange=e=>{Array.from(lib.querySelectorAll('[data-library-resource-select]')).filter(x=>x.closest('.book-card')?.style.display!=='none').forEach(x=>{x.checked=e.target.checked;if(e.target.checked)window.lucidLibrarySelection.add(x.value);else window.lucidLibrarySelection.delete(x.value);});updateLucidLibraryBulkToolbar();};
+    bulkBar.querySelector('[data-clear-selection]').onclick=()=>{window.lucidLibrarySelection.clear();lib.querySelectorAll('[data-library-resource-select]').forEach(x=>x.checked=false);updateLucidLibraryBulkToolbar();};
+    bulkBar.querySelector('[data-bulk-delete]').onclick=async()=>{const ids=Array.from(window.lucidLibrarySelection);if(!ids.length)return;if(!confirm('Permanently delete '+ids.length+' selected resource(s) from your Library? Their source files and catalogue links will be deleted. This cannot be undone.'))return;const button=bulkBar.querySelector('[data-bulk-delete]');button.disabled=true;button.textContent='Deleting…';try{const result=await window.deleteSelectedLucidResources(ids);window.lucidLibrarySelection.clear();if(result.failed.length){showToast(result.deleted.length+' deleted; '+result.failed.length+' failed. '+result.failed[0].title+': '+result.failed[0].error,'⚠');}else{showToast(result.deleted.length+' resource(s) permanently deleted.','✓');}}catch(error){showToast('Bulk delete failed: '+error.message,'⚠');}finally{updateLucidLibraryBulkToolbar();}};
+  }
   lib.innerHTML='';
   if(!books.length){lib.innerHTML='<div class="card card-padding muted">No uploaded resources yet. Import a PDF or YouTube video to get started.</div>';return;}
   books.forEach(b=>{
@@ -2003,7 +2024,10 @@ function renderUploadedBooks(){
     const footer=document.createElement('div');footer.className='book-footer';
     const tag=document.createElement('span');tag.className='tag';tag.textContent=b.catalogueId?'In catalogue':(b.type||'Resource');
     const open=document.createElement('button');open.className='primary-button btn-sm';open.textContent='Open →';open.onclick=()=>window.openLucidResource(b.resourceId||b.id).catch(error=>showToast('Could not open resource: '+error.message,'⚠'));
-    footer.append(tag,open);const remove=document.createElement('button');remove.className='danger-button btn-sm';remove.textContent='Remove';remove.title='Permanently remove this resource from your library';remove.onclick=async()=>{if(!confirm('Permanently remove '+(b.name||'this resource')+' from your Library? Its stored source file and linked catalogue entries will be deleted. This cannot be undone.'))return;remove.disabled=true;try{const result=await window.deleteLucidResource(b.resourceId||b.id);showToast(result.storageWarning?'Resource removed. Storage cleanup warning: '+result.storageWarning:'Resource removed from your Library.','✓');}catch(error){showToast('Could not remove resource: '+error.message,'⚠');remove.disabled=false;}};footer.append(remove);el.append(main,footer);
+    const selectLabel=document.createElement('label');selectLabel.style.cssText='display:flex;align-items:center;gap:5px;font-size:10px;color:var(--muted);cursor:pointer;margin-right:auto;';
+    const selectResource=document.createElement('input');selectResource.type='checkbox';selectResource.value=b.resourceId||b.id;selectResource.setAttribute('data-library-resource-select','');selectResource.checked=window.lucidLibrarySelection.has(selectResource.value);selectResource.style.accentColor='var(--forest)';selectResource.onchange=()=>{if(selectResource.checked)window.lucidLibrarySelection.add(selectResource.value);else window.lucidLibrarySelection.delete(selectResource.value);updateLucidLibraryBulkToolbar();};
+    selectLabel.append(selectResource,document.createTextNode('Select'));
+    footer.append(selectLabel,tag,open);const remove=document.createElement('button');remove.className='danger-button btn-sm';remove.textContent='Remove';remove.title='Permanently remove this resource from your library';remove.onclick=async()=>{if(!confirm('Permanently remove '+(b.name||'this resource')+' from your Library? Its stored source file and linked catalogue entries will be deleted. This cannot be undone.'))return;remove.disabled=true;try{const result=await window.deleteLucidResource(b.resourceId||b.id);showToast(result.storageWarning?'Resource removed. Storage cleanup warning: '+result.storageWarning:'Resource removed from your Library.','✓');}catch(error){showToast('Could not remove resource: '+error.message,'⚠');remove.disabled=false;}};footer.append(remove);el.append(main,footer);
     if(b.type==='pdf'){
       const progressRow=document.createElement('div');progressRow.className='book-progress';
       const label=document.createElement('div');label.className='progress-label';const left=document.createElement('span');left.textContent=progress+'% completed';const right=document.createElement('span');right.textContent=(b.completedPages||0)+' / '+(b.pages||0)+' pages';label.append(left,right);
@@ -2018,6 +2042,7 @@ function renderUploadedBooks(){
     select.onchange=async()=>{select.disabled=true;try{await window.moveLucidResourceToCatalogue(b.resourceId||b.id,select.value);showToast('Resource folder updated.','✓');}catch(error){showToast('Could not update folder: '+error.message,'⚠');select.value=b.catalogueId||'';}finally{select.disabled=false;}};
     move.append(label,select);el.appendChild(move);lib.appendChild(el);
   });
+  updateLucidLibraryBulkToolbar();
 }
 function sortBooks(order) {
   const lib = document.getElementById('libraryBooks');
@@ -2041,6 +2066,7 @@ function searchLibrary(q) {
     b.style.display = (!nq || b.dataset.title.toLowerCase().includes(nq)) ? '' : 'none';
   });
   if (nq) openPage('library');
+  if(typeof updateLucidLibraryBulkToolbar==='function')updateLucidLibraryBulkToolbar();
 }
 
 // ─── YouTube ──────────────────────────────────────

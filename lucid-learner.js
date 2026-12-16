@@ -12,6 +12,9 @@
   };
   window.invokeLucidFunction.__lucidDedup=true;
 })();
+// 2026-12-16 AI answer formatting (approved by RIKS): load lucid-format.js, which shows AI answers as clean formatted text
+// (headings, lists, tables, code). Display only; no change to how AI is called.
+(function(){if(window.__lucidFormat||document.querySelector('script[data-lucid-format]'))return;var s=document.createElement('script');s.src='lucid-format.js?v=1';s.setAttribute('data-lucid-format','1');document.head.appendChild(s);})();
 /* Lucid learner layer.
  * One server-side source of truth (get_learner_state) drives XP, level, streak, weekly progress,
  * goals, achievements, the Getting started checklist, insights and notifications.

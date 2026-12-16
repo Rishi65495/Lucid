@@ -2014,7 +2014,7 @@ function renderUploadedBooks(){
     bulkBar.querySelector('[data-bulk-delete]').onclick=async()=>{const ids=Array.from(window.lucidLibrarySelection);if(!ids.length)return;if(!confirm('Permanently delete '+ids.length+' selected resource(s) from your Library? Their source files and catalogue links will be deleted. This cannot be undone.'))return;const button=bulkBar.querySelector('[data-bulk-delete]');button.disabled=true;button.textContent='Deleting…';try{const result=await window.deleteSelectedLucidResources(ids);window.lucidLibrarySelection.clear();if(result.failed.length){showToast(result.deleted.length+' deleted; '+result.failed.length+' failed. '+result.failed[0].title+': '+result.failed[0].error,'⚠');}else{showToast(result.deleted.length+' resource(s) permanently deleted.','✓');}}catch(error){showToast('Bulk delete failed: '+error.message,'⚠');}finally{updateLucidLibraryBulkToolbar();}};
   }
   lib.innerHTML='';
-  if(!books.length){lib.innerHTML='<div class="card card-padding muted">No uploaded resources yet. Import a PDF or YouTube video to get started.</div>';return;}
+  if(!books.length){lib.innerHTML='<div class="card card-padding muted">No uploaded resources yet. Import a PDF or YouTube video to get started.</div>';updateLucidLibraryBulkToolbar();return;}
   books.forEach(b=>{
     const progress=Math.max(0,Math.min(100,Number(b.progressPercent)||0));
     const el=document.createElement('article');el.className='book-card card';el.dataset.title=b.name||'';el.dataset.type=b.type||'';el.dataset.progress=String(progress);

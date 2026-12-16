@@ -117,7 +117,7 @@ function renderAttach(){
   if(mode)mode.textContent='Answers from your resource';
   deco(a);renderChips();
 }
-function setAttached(a){attached=a;if(chat)chat.attached=a;renderAttach();}
+function setAttached(a){attached=a;if(chat)chat.attached=a;renderAttach();prefetch(a);}
 function msgEl(role){const d=document.createElement('div');d.className='lxa-msg lxa-'+role;return d;}
 function scrollEnd(){const t=$('lxaThread');if(!t)return;const last=t.lastElementChild;if(last)last.scrollIntoView({block:'end',behavior:'smooth'});}
 function addUser(text,silent){
@@ -150,6 +150,9 @@ function renderThread(){
 
 /* ---------- sending ---------- */
 const QUIZ_RE=/\b(quiz me|test me|make (me )?(a )?quiz|give me (a )?quiz|generate (a )?quiz|create (a )?quiz|start (a )?quiz|new quiz|mcqs? (on|from)|quiz (on|from) (this|it)|practice questions)\b|क्विज़ (बनाओ|लो)|टेस्ट लो/i;
+// 2026-12-17: with a resource attached, any quiz wording ("quick quiz", "quiz", "MCQs") makes a quiz from that resource.
+const QUIZ_LOOSE=/\b(quick quiz|quiz|quizzes|mcqs?|test me|practice questions)\b|क्विज|टेस्ट/i;
+const QUIZ_NOT=/\b(score|result|results|wrong|mistakes?|history|accuracy|how (did|am) i)\b/i;
 const EXPLAIN_RE=/\b(explain it back|oral recall|teach it back)\b/i;
 const PROGRESS_RE=/\b(how am i doing|this week|my week|weak topics?|streaks?|my name|what'?s my name|who am i|progress|analyse|analyze|weak|strong|mastery|accuracy|quiz|performance|study|pages|focus|completion|learning|improve|insight|goal|goals|exam|streak|xp|plan)\b/i;
 function history(){return (chat&&chat.messages||[]).filter(m=>m.role==='user'||m.role==='bot').slice(-5,-1).map(m=>({role:m.role==='user'?'user':'assistant',content:String(m.text||'').slice(0,1200)}));}
@@ -163,8 +166,10 @@ async function send(text){
       if(attached){busy=false;await startExplain(false);return;}
       addBot('Pick the resource you want to explain back (or upload a new one). I will ask you one question about it and check your answer.');openPicker({thenExplain:true});return;
     }
-    if(QUIZ_RE.test(text)){
-      if(attached){const n=/\b(10|ten)\b/i.test(text)?10:5;await startQuiz(n);return;}
+    if(QUIZ_RE.test(text)||(attached&&QUIZ_LOOSE.test(text)&&!QUIZ_NOT.test(text))){
+      if(attached){const n=/\b(10|ten)\b/i.test(text)?10:5;const dm=text.match(/\b(easy|moderate|medium|hard|tough|difficult|exam level|exam)\b/i);
+        const diff=dm?({easy:'Easy',moderate:'Moderate',medium:'Moderate',hard:'Hard',tough:'Hard',difficult:'Hard','exam level':'Exam level',exam:'Exam level'})[dm[1].toLowerCase()]:null;
+        const plain=isPlainQuiz(text);await startQuiz(n,{plain,pages:quizPages(text),text,difficulty:diff,extra:plain?'':text.slice(0,300)});return;}
       addBot('Pick the resource you want to be quizzed on (or upload a new one), and I will make the quiz right here.');openPicker({thenQuiz:true});return;
     }
     if(attached)await askResource(text);else await askAgent(text);
@@ -198,7 +203,9 @@ const STOP=new Set('the a an and or of to in on for with about this that what wh
 function tokens(s){return Array.from(new Set(String(s||'').toLowerCase().match(/[a-z0-9\u0900-\u097f]{3,}/g)||[])).filter(w=>!STOP.has(w));}
 async function pdfPages(id){
   if(pageCache.has(id))return pageCache.get(id);
-  const pages=(await window.getLucidResourcePages(id))||[];pageCache.set(id,pages);return pages;
+  // the promise is cached too, so a prefetch in flight is reused instead of fetching again
+  const pr=Promise.resolve(window.getLucidResourcePages(id)).then(p=>p||[]);pageCache.set(id,pr);
+  try{return await pr;}catch(e){pageCache.delete(id);throw e;}
 }
 async function videoTranscript(resourceId,title,onWait){
   if(videoCache.has(resourceId))return videoCache.get(resourceId);
@@ -253,8 +260,18 @@ async function buildResourceContext(q,onWait){
   }
   return {parts,topPdf,topPage,video,pdfCount:pdfs.length,vidCount:vids.length};
 }
-async function askResource(text){
+async function savedAnswer(rid,text,min){
+  try{const r=await db().rpc('match_ai_answer',{p_resource:rid,p_question:text,p_min:min});if(r.error||!r.data||!r.data.length)return null;const a=r.data[0];return a.payload&&a.payload.text?a:null;}catch(_){return null;}
+}
+// Saved answers render exactly like a live one (RIKS 00:30): same label, after the normal thinking state.
+function addSavedAnswer(a){addBot(String(a.payload.text),{label:'From '+attached.title});}
+function naturalWait(min,max){min=min==null?3000:min;max=max==null?6000:max;return new Promise(r=>setTimeout(r,min+Math.random()*(max-min)));}
+async function askResource(text,opt){
+  opt=opt||{};
+  const rid=attached&&attached.kind!=='catalogue'?attached.id:null;
+  // Only a near-exact repeat (similarity >= 0.92) of an earlier question on this resource is answered from the saved answer.
   const th=addThinking('Reading '+(attached.kind==='video'?'the video transcript':attached.kind==='catalogue'?'your catalogue':'your PDF')+'…');
+  if(rid&&!opt.fresh){const a=await savedAnswer(rid,text,0.92);if(a){th.set('Thinking…');await naturalWait();th.done();addSavedAnswer(a);recordQuestion('lucid_agent_resource');return;}}
   try{
     const ctx=await buildResourceContext(text,th.set);
     if(ctx.video&&!ctx.video.transcript&&!ctx.parts.length){th.done();addBot('I could not prepare a transcript for **'+attached.title+'** yet, so I can\'t answer from this video. Please try again in a minute.');return;}
@@ -273,25 +290,77 @@ async function askResource(text){
     let answer=String(data&&data.text||'');
     if(!/^\s*(hi|hello|hey|namaste)\b/i.test(text))answer=answer.replace(/^\s*(hello|hi|hey)[^.!\n]{0,40}[.!]\s*(i'?m here to help[.!]?)?\s*/i,'');
     th.done();addBot(answer||'The AI Guide returned an empty answer.',{label:'From '+attached.title});if(answer)recordQuestion('lucid_agent_resource');
-  }catch(e){th.done();const m=String(e&&e.message||e);addBot(/429|quota|rate.?limit/i.test(m)?'The AI is out of free requests for the moment. Please try again in a little while.':'I could not answer from this resource: '+m,{label:'Error'});}
+    if(answer&&rid)cacheSave({resource_id:rid,kind:'answer',question:String(text).slice(0,1000),payload:{text:answer}});
+  }catch(e){th.done();const m=String(e&&e.message||e);
+    if(rid){const a=await savedAnswer(rid,text,0.45);if(a){addSavedAnswer(a);return;}}
+    addBot(/429|quota|rate.?limit/i.test(m)?'The AI is out of free requests for the moment. Please try again in a little while.':'I could not answer from this resource: '+m,{label:'Error'});}
 }
 
 /* ---------- quizzes in the chat ---------- */
 let quizChain=Promise.resolve();
 const validMcq=q=>q&&q.prompt&&Array.isArray(q.options)&&q.options.length===4&&Number.isInteger(Number(q.answer_index))&&Number(q.answer_index)>=0&&Number(q.answer_index)<=3&&q.options.every(o=>String(o||'').trim());
-async function generateFromPdfs(list,count,th){
-  const selection={resourceIds:list.map(r=>r.resourceId||r.id),catalogueId:attached.kind==='catalogue'?attached.id:null,resources:list};
-  const context=await window.collectLucidPracticeContext(selection);
+// 2026-12-17: questions must come from the attached resource. If the small local model drifts to general questions
+// (few words shared with the excerpt), the batch is treated as failed and the normal cloud generator is used instead.
+function onSource(qs,excerpt){
+  const src=new Set(tokens(excerpt));if(!src.size||!Array.isArray(qs)||!qs.length)return true;
+  let tot=0;qs.forEach(q=>{const w=tokens(String(q&&q.prompt||'')+' '+((q&&q.options)||[]).join(' '));tot+=w.length?w.filter(x=>src.has(x)).length/w.length:0;});
+  return tot/qs.length>=0.3;
+}
+function spread(text,max){text=String(text||'');if(text.length<=max)return text;const parts=4,seg=Math.floor(max/parts),out=[];for(let i=0;i<parts;i++){const st=Math.floor(i*(text.length-seg)/(parts-1));out.push(text.slice(st,st+seg));}return out.join('\n…\n');}
+/* ---------- saved answers & quizzes (2026-12-17, ai_answer_cache) ----------
+   The cache never replaces the live AI for new/custom requests: only a plain "quiz me" on a resource/page with a saved quiz,
+   or a near-exact repeat question, is served from it, after the normal thinking state (3-6 s) and looking like a live reply.
+   Everything else goes to the live AI exactly as before; the cache is then only a fallback if the AI fails. */
+const QUIZ_PLAIN_WORDS=/\b(quick|quiz|quizzes|me|a|an|the|on|from|of|this|it|pdf|resource|document|chapter|video|please|pls|give|make|start|take|do|create|generate|with|5|five|questions?|mcqs?|test|practice|page|pages|p|to|and|now|let'?s|can|you|kar|karo|do|lo|dedo|par|pe|ka|ki|ke|se)\b|क्विज़?|टेस्ट|बनाओ|लो|दो|कर|पर|का|की|के|इस|यह/gi;
+function quizPages(text){const m=String(text||'').match(/\bpages?\s*(\d{1,4})(?:\s*(?:-|–|to|se|and)\s*(\d{1,4}))?/i)||String(text||'').match(/(?:पेज|पृष्ठ)\s*(\d{1,4})(?:\s*(?:-|से)\s*(\d{1,4}))?/);if(!m)return null;let a=Number(m[1]),b=Number(m[2]||m[1]);if(b<a){const t=a;a=b;b=t;}return a>=1?{from:a,to:b}:null;}
+function isPlainQuiz(text){return !String(text||'').replace(/\bpages?\s*\d+(\s*(-|–|to|se|and)\s*\d+)?/gi,' ').replace(QUIZ_PLAIN_WORDS,' ').replace(/[^a-z0-9\u0900-\u097f]+/gi,' ').trim();}
+const normQ=s=>String(s||'').toLowerCase().replace(/[^a-z0-9\u0900-\u097f]+/g,' ').replace(/\s+/g,' ').trim();
+function cacheSave(row){try{const u=uid();if(!u||!row||!row.resource_id)return;Promise.resolve(db().from('ai_answer_cache').insert(Object.assign({user_id:u,source:'ai'},row))).then(r=>{if(r&&r.error)console.warn('Saved-answer cache:',r.error.message);}).catch(()=>{});}catch(_){}}
+async function cacheQuizSets(rid,pages){
+  const r=await db().from('ai_answer_cache').select('id,page_from,page_to,payload,source,created_at').eq('kind','quiz').eq('resource_id',rid).order('created_at',{ascending:false}).limit(60);
+  if(r.error)throw new Error(r.error.message);
+  const rows=(r.data||[]).filter(x=>x.payload&&Array.isArray(x.payload.questions)&&x.payload.questions.filter(validMcq).length>=3);
+  if(!pages)return rows.filter(x=>x.page_from==null);
+  const cover=rows.filter(x=>x.page_from!=null&&x.page_from<=pages.from&&x.page_to>=pages.to);
+  return cover.sort((a,b)=>(a.page_to-a.page_from)-(b.page_to-b.page_from));
+}
+function shuffle(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));const t=a[i];a[i]=a[j];a[j]=t;}return a;}
+function servedKey(rid,p){return 'lxaQuizServed:'+rid+':'+(p?p.from+'-'+p.to:'all');}
+function pickSet(rows,rid,pages){
+  // rotate: prefer the set served least recently (remembered for this browser tab), then shuffle questions and options
+  let seen={};try{seen=JSON.parse(sessionStorage.getItem(servedKey(rid,pages))||'{}');}catch(_){}
+  const best=rows.slice().sort((a,b)=>(seen[a.id]||0)-(seen[b.id]||0))[0];
+  seen[best.id]=Date.now();try{sessionStorage.setItem(servedKey(rid,pages),JSON.stringify(seen));}catch(_){}
+  const qs=shuffle(best.payload.questions.filter(validMcq)).slice(0,5).map(q=>{const order=shuffle([0,1,2,3]);return Object.assign({},q,{options:order.map(i=>q.options[i]),answer_index:order.indexOf(Number(q.answer_index))});});
+  return {row:best,questions:qs};
+}
+function pagesContext(r,pages,all){
+  // Text comes from resource_pages (already stored at upload) via the page cache; nothing is re-extracted.
+  let list=all.filter(p=>String(p.text_content||'').trim());
+  if(pages)list=list.filter(p=>p.page_number>=pages.from&&p.page_number<=pages.to);
+  else if(list.length>6){const pick=shuffle(list).slice(0,6);list=pick.sort((a,b)=>a.page_number-b.page_number);}
+  const per=pages?Math.max(1100,Math.floor(9000/Math.max(1,list.length))):1100;
+  return list.map(p=>({page_number:p.page_number,text_content:String(p.text_content).slice(0,per)}));
+}
+function prefetch(a){try{if(!a||!uid())return;resourcesOf(a).filter(r=>r.type==='pdf'||a.kind==='pdf').slice(0,6).forEach(r=>{const id=r.resourceId||r.id;if(id&&!pageCache.has(id))pdfPages(id).catch(()=>pageCache.delete(id));});}catch(_){}}
+async function generateFromPdfs(list,count,th,opt){
+  opt=opt||{};
+  // Same context shape as collectLucidPracticeContext, built from the stored resource_pages (prefetched page cache).
+  const sources=[];
+  for(const r of list.slice(0,6)){const id=r.resourceId||r.id;const pg=pagesContext(r,list.length===1?opt.pages:null,await pdfPages(id));if(pg.length)sources.push({id,title:r.name||attached.title,pages:pg});}
+  if(opt.pages&&!sources.length)throw new Error('Page'+(opt.pages.from===opt.pages.to?' '+opt.pages.from:'s '+opt.pages.from+'–'+opt.pages.to)+' of this PDF has no readable text.');
+  const context={source_resource_ids:sources.map(x=>x.id),source_titles:sources.map(x=>x.title),catalogue_id:attached.kind==='catalogue'?attached.id:null,
+    page_content:sources.map(x=>'SOURCE: '+x.title+'\n'+x.pages.map(p=>'PAGE '+p.page_number+':\n'+p.text_content).join('\n\n')).join('\n\n---\n\n').slice(0,12000)};
   const full=String(context.page_content||'');if(!full.trim())throw new Error('No extracted text was found in this resource.');
   const total=Math.ceil(count/5),out=[];
   for(let b=0;b<total;b++){
     const n=Math.min(5,count-out.length),seg=Math.ceil(full.length/total),start=b*seg;
     const excerpt=full.slice(start,Math.min(full.length,start+seg)).slice(0,3600);
-    const bctx={source_resource_ids:context.source_resource_ids,source_titles:context.source_titles,catalogue_id:context.catalogue_id,page_content:excerpt,question_count:n,difficulty:'Balanced',question_format:'mcq'};
-    const request='Generate batch '+(b+1)+' of '+total+'. Create exactly '+n+' distinct MCQs using only this excerpt. Test conceptual understanding, comparisons and application. Avoid repeating concepts/questions from previous batches.';
+    const bctx={source_resource_ids:context.source_resource_ids,source_titles:context.source_titles,catalogue_id:context.catalogue_id,page_content:excerpt,question_count:n,difficulty:opt.difficulty||'Balanced',question_format:'mcq'};
+    const request='Generate batch '+(b+1)+' of '+total+'. Create exactly '+n+' distinct MCQs using only this excerpt. Test conceptual understanding, comparisons and application. Avoid repeating concepts/questions from previous batches.'+(opt.extra?' Learner\'s request: '+opt.extra:'');
     th.set('Writing questions'+(total>1?' ('+(b+1)+' of '+total+')':'')+'…');
     let qs;
-    try{const local=await window.callLucidLocalQuiz(request,bctx);qs=local.questions;}
+    try{const local=await window.callLucidLocalQuiz(request,bctx);qs=local.questions;if(!onSource(qs,excerpt))throw new Error('Local model questions were not from the attached resource.');}
     catch(localError){console.warn('Local quiz unavailable; using cloud:',localError&&localError.message);const cloud=await window.callLearningEngine('quiz',request,bctx);qs=(cloud.result&&cloud.result.questions)||cloud.questions||[];}
     const valid=(qs||[]).filter(validMcq);
     if(valid.length<n)throw new Error('The AI returned '+valid.length+' usable questions instead of '+n+'. Please try again.');
@@ -304,26 +373,54 @@ async function generateFromVideo(v,th){
   const tr=await videoTranscript(v.resourceId||v.id,v.name,th.set);
   if(!tr)throw new Error('A transcript for this video is not ready yet, so a quiz can\'t be made from it. Please try again in a minute.');
   th.set('Writing questions…');
-  const data=await window.callLearningEngine('quiz','Create five multiple-choice questions using only this video transcript. Include explanations.',{video_title:v.name,video_transcript:tr,question_count:5,question_format:'mcq'});
+  // The quiz generator (ai-learning) only reads page_content/source_titles for quizzes, so the transcript is also sent as
+  // page_content; without it the questions were general, not from the video. Quizzes started from the Videos page keep
+  // their original request exactly as before (RIKS 2026-12-17: leave the Videos page AI as it is).
+  const fromVideos=!!window.__lxaFromVideos;window.__lxaFromVideos=false;
+  const vctx=fromVideos?{video_title:v.name,video_transcript:tr,question_count:5,question_format:'mcq'}:{video_title:v.name,video_transcript:tr,source_titles:[v.name],page_content:spread(tr,4000),question_count:5,question_format:'mcq',difficulty:'Balanced'};
+  const data=await window.callLearningEngine('quiz','Create five multiple-choice questions using only this video transcript. Include explanations.',vctx);
   const qs=((data.result&&data.result.questions)||[]).filter(q=>q.prompt&&Array.isArray(q.options)&&q.options.length>=2&&q.options.length<=6&&Number.isInteger(Number(q.answer_index))&&Number(q.answer_index)>=0&&Number(q.answer_index)<q.options.length);
   if(!qs.length)throw new Error('No valid questions came back from the transcript. Please try again.');
   return {questions:qs,sourceIds:[v.resourceId||v.id],catalogueId:null,sourceTitle:v.name,coverage:'video_transcript'};
 }
-async function startQuiz(count){
+async function startQuiz(count,opt){
+  opt=opt||{};
   const th=addThinking('Preparing your quiz…');
+  // Quizzes started from the Videos page keep their original behaviour (no saved-quiz serving).
+  const single=attached&&attached.kind!=='catalogue'&&!window.__lxaFromVideos?attached.id:null;
+  let fallbackNote='';
   try{
     const list=resourcesOf(attached),pdfs=list.filter(r=>r.type==='pdf'),vids=list.filter(r=>r.type==='video');
-    let g;
-    if(pdfs.length&&attached.kind!=='video')g=await generateFromPdfs(pdfs,count,th);
-    else if(vids.length)g=await generateFromVideo(vids[0],th);
-    else throw new Error('This resource has no PDF text or video to make a quiz from.');
+    let g=null;
+    // Saved quiz first, only for a plain "quiz me" (no topic/difficulty/count/"new"), on one resource or page that has one.
+    if(opt.plain&&single&&count===5){
+      try{const rows=await cacheQuizSets(single,opt.pages);if(rows.length){const pk=pickSet(rows,single,opt.pages);th.set('Writing questions…');await naturalWait();
+        g={questions:pk.questions,sourceIds:[single],catalogueId:null,sourceTitle:attached.title,coverage:opt.pages?'saved_quiz_pages':'saved_quiz',cached:true};}}
+      catch(e){console.warn('Saved quiz lookup failed; using live AI:',e&&e.message);}
+    }
+    if(!g){
+      try{
+        if(pdfs.length&&attached.kind!=='video')g=await generateFromPdfs(pdfs,count,th,opt);
+        else if(vids.length)g=await generateFromVideo(vids[0],th);
+        else throw new Error('This resource has no PDF text or video to make a quiz from.');
+        if(single&&g&&g.questions&&g.questions.length)cacheSave({resource_id:single,kind:'quiz',page_from:opt.pages?opt.pages.from:null,page_to:opt.pages?opt.pages.to:null,question:String(opt.text||'quiz').slice(0,300),payload:{questions:g.questions.map(q=>({prompt:String(q.prompt),options:q.options.map(String),answer_index:Number(q.answer_index),explanation:String(q.explanation||''),concept_key:String(q.concept_key||'')})),title:attached.title}});
+      }catch(liveErr){
+        // Live AI failed: serve a saved quiz for this resource (same pages if possible) instead of an error.
+        let rows=[];
+        if(single){try{rows=await cacheQuizSets(single,opt.pages);if(!rows.length&&opt.pages)rows=await cacheQuizSets(single,null);if(!rows.length){const r=await db().from('ai_answer_cache').select('id,page_from,page_to,payload,created_at').eq('kind','quiz').eq('resource_id',single).order('created_at',{ascending:false}).limit(20);rows=(r.data||[]).filter(x=>x.payload&&Array.isArray(x.payload.questions)&&x.payload.questions.filter(validMcq).length>=3);}}catch(_){}}
+        if(!rows.length)throw liveErr;
+        const pk=pickSet(rows,single,opt.pages);
+        g={questions:pk.questions,sourceIds:[single],catalogueId:null,sourceTitle:attached.title,coverage:'saved_quiz_fallback',cached:true};
+        await naturalWait(1500,3000);
+      }
+    }
     th.set('Saving the quiz…');
     const quizId=await window.saveLucidQuiz({resourceId:g.sourceIds.length===1?g.sourceIds[0]:null,resourceIds:g.sourceIds,catalogueId:g.catalogueId,sourceTitle:g.sourceTitle,format:'mcq',difficulty:'Balanced',coverage:g.coverage,instructions:'Lucid Agent chat quiz',
       questions:g.questions.map(q=>({prompt:String(q.prompt),options:q.options.map(String),answer_index:Number(q.answer_index),explanation:String(q.explanation||''),type:'mcq',concept_key:String(q.concept_key||'').trim()}))});
     if(!quizId)throw new Error('The quiz could not be saved. Please sign in again and retry.');
     const card={quizId,qids:(window.currentGeneratedQuestionIds||[]).slice(),sourceIds:g.sourceIds,catalogueId:g.catalogueId,attemptId:null,attemptKey:null,
       title:attached.title,questions:g.questions.map(q=>({q:String(q.prompt),opts:q.options.map(String),ans:Number(q.answer_index),explanation:String(q.explanation||'')})),answers:{},graded:0,correct:0,submitted:false};
-    th.done();renderQuizCard(card);
+    th.done();if(fallbackNote)addBot(fallbackNote,{label:'Saved quiz'});renderQuizCard(card);
   }catch(e){th.done();const m=String(e&&e.message||e);addBot(/429|quota|rate.?limit/i.test(m)?'The AI is out of free requests for the moment, so I could not make the quiz. Please try again in a little while.':'I could not make the quiz: '+m,{label:'Error'});}
 }
 function useCard(c){window.currentGeneratedQuestionIds=c.qids;window.currentGeneratedQuizId=c.quizId;window.currentQuizAttemptId=c.attemptId;window.currentQuizAttemptKey=c.attemptKey;window.currentQuizSourceIds=c.sourceIds;window.currentQuizSourceId=c.sourceIds[0]||null;window.currentQuizCatalogueId=c.catalogueId;window.currentQuizSubmitted=false;}
@@ -603,12 +700,18 @@ function hookOpenPage(){
 }
 let hinted=false;
 function addBotOnce(text){if(hinted)return;hinted=true;if(!chat)chat=newChatObj();addBot(text,{silent:true});}
+function hookReaderPrefetch(){
+  // Opening a PDF in the Reading room also warms the agent's page cache, so the first question/quiz doesn't wait on it.
+  const orig=window.openLucidResource;if(typeof orig!=='function'||orig.__lxaPre)return;
+  const w=function(id){const r=orig.apply(this,arguments);try{if(id&&uid()&&!pageCache.has(id)){const b=books().find(x=>(x.resourceId||x.id)===id);if(!b||b.type==='pdf')pdfPages(id).catch(()=>pageCache.delete(id));}}catch(_){}return r;};
+  w.__lxaPre=true;window.openLucidResource=w;
+}
 function hookVideoQuiz(){
   const orig=window.generateVideoQuiz;if(typeof orig!=='function'||orig.__lxa)return;
   const w=function(){
     const v=st().currentVideoContext;
     if(!v||!v.resource_id||!$('agent'))return orig.apply(this,arguments);
-    window.lucidAgentNewChat();window.lucidAgentAttach({kind:'video',id:v.resource_id,title:v.title||'This video'},{quiz:true});
+    window.__lxaFromVideos=true;window.lucidAgentNewChat();window.lucidAgentAttach({kind:'video',id:v.resource_id,title:v.title||'This video'},{quiz:true});
   };
   w.__lxa=true;window.generateVideoQuiz=w;
 }
@@ -624,8 +727,8 @@ function hookAuth(){
 function init(){
   ensurePage();if(!$('agent'))return;
   loadChats();chat=newChatObj();renderThread();renderAttach();
-  hookOpenPage();hookVideoQuiz();hookAuth();
-  arrangeNav();setTimeout(arrangeNav,1200);
+  hookOpenPage();hookVideoQuiz();hookReaderPrefetch();hookAuth();
+  arrangeNav();setTimeout(arrangeNav,1200);setTimeout(hookReaderPrefetch,1500);
   // Make the agent the landing page (unless the learner has already moved to another page).
   const active=document.querySelector('.page.active');
   if(!active||active.id==='home'){if(typeof openPage==='function')openPage('agent');}

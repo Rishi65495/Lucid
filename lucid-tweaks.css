@@ -1,0 +1,49 @@
+/* 2026-12-17 Lucid tweaks (approved by RIKS): compact reader, simpler Insights, Goals inside Settings, simpler Catalogues.
+   UI only: hidden elements keep their IDs and data. */
+.lxt-hidden{display:none!important;}
+/* Goals live in Settings now */
+.nav-item[data-page="goals"],.nav-item[data-page="analytics"]{display:none!important;}
+
+/* Reading room: PDF takes the full width; small focus pill in the toolbar */
+#reader .reader-layout.lxt-reader-full{grid-template-columns:minmax(0,1fr)!important;}
+#reader .reader-layout.lxt-reader-full>.reader-sidebar{display:none!important;}
+#reader .reader-toolbar{flex-wrap:wrap;gap:8px;align-items:center;}
+#reader .timer-card.lxt-pill{display:inline-flex!important;align-items:center;gap:6px;padding:3px 4px 3px 12px!important;margin:0!important;
+  border:1px solid var(--line,rgba(0,0,0,.12));border-radius:999px;background:var(--surface,transparent);box-shadow:none!important;min-height:0;width:auto;}
+#reader .timer-card.lxt-pill .mn-session-top,
+#reader .timer-card.lxt-pill .timer-status,
+#reader .timer-card.lxt-pill .progress-track,
+#reader .timer-card.lxt-pill .progress-label{display:none!important;}
+#reader .timer-card.lxt-pill .timer-display{font-size:14px!important;line-height:1!important;margin:0!important;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:0;min-width:42px;}
+#reader .timer-card.lxt-pill .mn-timer-actions{display:inline-flex;gap:4px;margin:0!important;}
+#reader .timer-card.lxt-pill .mn-timer-actions button{padding:4px 10px!important;min-height:0!important;font-size:12.5px!important;border-radius:999px!important;}
+#reader .lxt-pill-icon{display:inline-flex;opacity:.7;}
+
+/* Insights: 4 clear boxes, AI insight, one chart */
+#analytics .analytics-grid.lxt-ins-grid{grid-template-columns:repeat(4,minmax(0,1fr));}
+#analytics .lxt-ins-sub{margin-top:4px;}
+#analytics .lxt-weak-list{margin-top:6px;font-size:12.5px;line-height:1.35;color:var(--muted,#666);overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
+#analytics .mn-two.lxt-one{display:block;}
+#analytics #analyticsAIInsight .lx-findings li span,
+#analytics #analyticsAIInsight .lx-action small{display:none;}
+@media (max-width:860px){#analytics .analytics-grid.lxt-ins-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
+
+/* Goals card in Settings */
+#settings .lxt-goals-card .lxt-goals-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;}
+#settings .lxt-goals-card .lxt-goals-head h3{margin:0;}
+#settings .lxt-goals-card #goalList{display:grid;gap:9px;}
+#settings .mn-settings>.lxt-goals-card{grid-column:1/-1;}
+
+/* Catalogues: name, count, progress, deadline, Open + Quiz me */
+#catalogues .catalogue-card.lxt-cat>.cat-icon,
+#catalogues .catalogue-card.lxt-cat>p.muted.small-text,
+#catalogues .catalogue-card.lxt-cat>.cat-resource-preview{display:none!important;}
+#catalogues .catalogue-card.lxt-cat>.cat-meta{margin-top:6px;}
+#catalogues .catalogue-card.lxt-cat>.lxt-cat-actions-old{display:none!important;}
+#catalogues .catalogue-card.lxt-cat.lxt-more-open>.lxt-cat-actions-old{display:flex!important;flex-wrap:wrap;}
+#catalogues .lxt-cat-prog{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12.5px;color:var(--muted,#666);}
+#catalogues .lxt-cat-prog .progress-track{flex:1;margin:0;}
+#catalogues .lxt-cat-due{margin-top:6px;font-size:12.5px;color:var(--muted,#666);}
+#catalogues .lxt-cat-btns{display:flex;gap:7px;margin-top:14px;align-items:center;}
+#catalogues .lxt-cat-btns .lxt-cat-more{margin-left:auto;}
+#catalogues .lxt-cat-explain{max-width:640px;}

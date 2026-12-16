@@ -20,6 +20,8 @@
 // 2026-12-16 video learning tracking + on-demand video transcripts (approved by RIKS 19:11 IST): live study timer from PLAYING,
 // unique-watch % and completion, saved to video_sessions/resource_item_progress/learning_events. No change to how AI is called.
 (function(){if(window.__lucidVideoTracking||document.querySelector('script[data-lucid-vt]'))return;var s=document.createElement('script');s.src='lucid-video-tracking.js?v=1';s.setAttribute('data-lucid-vt','1');document.head.appendChild(s);})();
+// 2026-12-16 Gemini-style home (approved by RIKS): load lucid-agent.js (Lucid Agent chat as the main screen, "+" resource picker, in-chat quizzes, sidebar).
+(function(){if(document.querySelector('script[data-lucid-agent]'))return;var s=document.createElement('script');s.src='lucid-agent.js?v=1';s.setAttribute('data-lucid-agent','1');document.head.appendChild(s);})();
 /* Lucid learner layer.
  * One server-side source of truth (get_learner_state) drives XP, level, streak, weekly progress,
  * goals, achievements, the Getting started checklist, insights and notifications.

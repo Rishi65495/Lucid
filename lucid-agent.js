@@ -179,7 +179,37 @@ async function send(text){
 // 2026-12-17: "weak / strong areas" questions are answered straight from the learner's saved concept mastery
 // (server-graded quiz results), so they come back in about a second instead of waiting for an AI model.
 const WEAKSTRONG_RE=/\b(weak|strong)(\s+(and|or|&|\/)\s+(weak|strong))?\s+(areas?|topics?|points?|subjects?|concepts?|spots?)\b|\b(weakness(es)?|strengths?|my mastery|kamzor|kamjor)\b/i;
-const PLAN_RE=/\b(study plan|timetable|learning plan|schedule|roadmap)\b/i;
+const PLAN_RE=/\b(study|learning|revision|weekly|daily|exam|my|a|short)\s+plan\b|\bplan\s+(for|banao|bana|do|de)\b|\b(make|create|give|build|suggest|prepare)\s+(me\s+)?(a\s+)?(short\s+)?(study\s+)?plan\b|\b(timetable|time table|roadmap|schedule)\b|प्लान/i;
+// 2026-12-17: study-plan requests get a day-by-day plan built from the learner's saved mastery (and active exam, if set),
+// so they come back in about a second and are clearly a plan, not a repeat of the weak/strong summary.
+async function studyPlanFromDb(){
+  const id=uid();if(!id)return null;
+  const r=await db().from('concept_mastery').select('mastery,updated_at,concepts(title)').eq('user_id',id).order('mastery',{ascending:true}).limit(200);
+  if(r.error)throw r.error;
+  const rows=(r.data||[]).map(x=>({t:niceConcept(x.concepts&&x.concepts.title),m:Math.round(Number(x.mastery)||0),u:x.updated_at||''})).filter(x=>x.t&&!/^source page references$/i.test(x.t));
+  if(!rows.length)return 'I need a few quiz results before I can plan around your weak spots. Attach a resource with **+** and ask me to **quiz you**, then ask for a study plan again.';
+  let exam=null;try{exam=typeof window.getLucidActiveExam==='function'?window.getLucidActiveExam():null;if(!exam&&typeof window.loadLucidExams==='function'){await window.loadLucidExams();exam=window.getLucidActiveExam();}}catch(_){}
+  let left=null;if(exam&&exam.exam_date){const d=new Date(exam.exam_date+'T00:00:00'),t=new Date();t.setHours(0,0,0,0);left=Math.round((d-t)/86400000);}
+  const days=left!==null&&left>0?Math.min(7,left):7;
+  const weak=rows.filter(x=>x.m<70).sort((a,b)=>a.m-b.m||String(b.u).localeCompare(String(a.u)));
+  const mid=rows.filter(x=>x.m>=70&&x.m<80);
+  const strong=rows.filter(x=>x.m>=80).sort((a,b)=>b.m-a.m);
+  const tasks=[];
+  weak.forEach(x=>tasks.push('**'+x.t+'** ('+x.m+'%): re-read the key pages, then take a 5-question quiz. Aim for 70%+.'));
+  mid.forEach(x=>tasks.push('**'+x.t+'** ('+x.m+'%): quick revision and one quiz to push it past 80%.'));
+  const plan=[];
+  for(let i=0;i<days;i++){
+    if(i===days-1&&days>1){plan.push('Review day: retake a quiz on your lowest topic and try **Explain it back**'+(strong.length?', plus a quick check on **'+strong[0].t+'** so it stays strong':'')+'.');continue;}
+    if(tasks.length){plan.push(tasks.shift());continue;}
+    const s=strong[(i)%Math.max(strong.length,1)];
+    plan.push(s?'Light revision of **'+s.t+'** ('+s.m+'%) and one new resource to find your next weak spot.':'Attach a new resource and take a quiz to find your next weak spot.');
+  }
+  let out=exam?('**'+days+'-day plan for '+exam.name+'**'+(left!==null&&left>0?' ('+left+' day'+(left===1?'':'s')+' to go)':'')+'\n\n'):('**Your '+days+'-day study plan**\n\n');
+  out+=plan.map((p,i)=>'**Day '+(i+1)+':** '+p).join('\n')+'\n\n';
+  out+='**Daily habit:** 25 minutes of focused reading with the timer, then a short quiz. Your weak and strong areas update after every quiz';
+  out+=tasks.length?'. '+tasks.length+' more weak topic'+(tasks.length===1?'':'s')+' come next once these improve.':'.';
+  return out;
+}
 const ACRO=new Set('rte wap gdp gnp ncert ai ml it lpg nep hrd ict wto imf rbi sez msme mgnrega pds c'.split(' '));
 function niceConcept(t){t=String(t||'').replace(/[_-]+/g,' ').replace(/\s+/g,' ').trim().split(' ').map(w=>ACRO.has(w.toLowerCase())&&w===w.toLowerCase()?w.toUpperCase():w).join(' ');return t?t.charAt(0).toUpperCase()+t.slice(1):'';}
 async function weakStrongFromDb(){
@@ -204,6 +234,11 @@ async function askAgent(text){
     const th0=addThinking('Looking at your learning data…');
     try{const out=await weakStrongFromDb();if(out){await naturalWait(500,900);th0.done();addBot(out,{label:'Your progress'});recordQuestion('lucid_agent');return;}th0.done();}
     catch(e){th0.done();console.warn('Weak/strong quick answer failed, asking the AI instead:',e&&e.message);}
+  }
+  if(PLAN_RE.test(text)){
+    const th1=addThinking('Building your study plan…');
+    try{const out=await studyPlanFromDb();if(out){await naturalWait(700,1200);th1.done();addBot(out,{label:'Study plan'});recordQuestion('lucid_agent');return;}th1.done();}
+    catch(e){th1.done();console.warn('Study plan quick answer failed, asking the AI instead:',e&&e.message);}
   }
   const th=addThinking(PROGRESS_RE.test(text)?'Looking at your learning data…':'Thinking…');
   try{

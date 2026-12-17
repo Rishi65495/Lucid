@@ -21,7 +21,7 @@
 // unique-watch % and completion, saved to video_sessions/resource_item_progress/learning_events. No change to how AI is called.
 (function(){if(window.__lucidVideoTracking||document.querySelector('script[data-lucid-vt]'))return;var s=document.createElement('script');s.src='lucid-video-tracking.js?v=1';s.setAttribute('data-lucid-vt','1');document.head.appendChild(s);})();
 // 2026-12-16 Gemini-style home (approved by RIKS): load lucid-agent.js (Lucid Agent chat as the main screen, "+" resource picker, in-chat quizzes, sidebar).
-(function(){if(document.querySelector('script[data-lucid-agent]'))return;var s=document.createElement('script');s.src='lucid-agent.js?v=6';s.setAttribute('data-lucid-agent','1');document.head.appendChild(s);})();
+(function(){if(document.querySelector('script[data-lucid-agent]'))return;var s=document.createElement('script');s.src='lucid-agent.js?v=7';s.setAttribute('data-lucid-agent','1');document.head.appendChild(s);})();
 // 2026-12-17 tweaks (approved by RIKS): compact reading room, simpler Insights and Catalogues, Goals inside Settings.
 (function(){if(document.querySelector('script[data-lucid-tweaks]'))return;var s=document.createElement('script');s.src='lucid-tweaks.js?v=1';s.setAttribute('data-lucid-tweaks','1');document.head.appendChild(s);})();
 /* Lucid learner layer.

@@ -100,6 +100,7 @@ window.invokeLucidAgentLocalFirst = async function(body){
   const payload=body||{};
   const localEligible=payload.action==='home_chat'||(payload.action==='chat'&&!payload.resource_id);
   if(!localEligible)return await window.invokeLucidFunction('lucid-agent',payload);
+  if(!/\b(progress report|progress summary|my progress|how am i doing|progress so far|summari[sz]e my progress|summary of my progress)\b/i.test(String(payload.request||'')))return await window.invokeLucidFunction('lucid-agent',payload);
   try{
     const prepared=await window.invokeLucidFunction('lucid-agent-context',payload);
     if(!prepared||!prepared.prompt)throw new Error('Supabase did not return learner context.');
@@ -109,6 +110,9 @@ window.invokeLucidAgentLocalFirst = async function(body){
     if(progressSummaryRequest&&prepared.progress_report){
       return {ok:true,action:payload.action||'home_chat',text:prepared.progress_report,result:{text:prepared.progress_report},provider:'supabase-progress-snapshot',model:'deterministic'};
     }
+    // 2026-12-17 (RIKS-approved): chat answers come from cloud AI first (Gemini, then Groq) because the local
+    // 1B model on a laptop CPU can take 1-2 minutes. Local Ollama stays first for quiz generation only.
+    throw new Error('Chat uses cloud AI first.');
     let {data:{session},error}=await lucidSupabase.auth.getSession();
     if(error||!session?.access_token)throw new Error('Please sign in again to use local AI.');
     const response=await fetch('http://127.0.0.1:3210/chat',{

@@ -176,7 +176,35 @@ async function send(text){
   }catch(e){addBot('Sorry, I could not complete that: '+(e&&e.message||e),{label:'Error'});}
   finally{busy=false;const i=$('lxaInput');$('lxaSend').disabled=!(i&&i.value.trim());saveChats();}
 }
+// 2026-12-17: "weak / strong areas" questions are answered straight from the learner's saved concept mastery
+// (server-graded quiz results), so they come back in about a second instead of waiting for an AI model.
+const WEAKSTRONG_RE=/\b(weak|strong)(\s+(and|or|&|\/)\s+(weak|strong))?\s+(areas?|topics?|points?|subjects?|concepts?|spots?)\b|\b(weakness(es)?|strengths?|my mastery|kamzor|kamjor)\b/i;
+const PLAN_RE=/\b(study plan|timetable|learning plan|schedule|roadmap)\b/i;
+const ACRO=new Set('rte wap gdp gnp ncert ai ml it lpg nep hrd ict wto imf rbi sez msme mgnrega pds c'.split(' '));
+function niceConcept(t){t=String(t||'').replace(/[_-]+/g,' ').replace(/\s+/g,' ').trim().split(' ').map(w=>ACRO.has(w.toLowerCase())&&w===w.toLowerCase()?w.toUpperCase():w).join(' ');return t?t.charAt(0).toUpperCase()+t.slice(1):'';}
+async function weakStrongFromDb(){
+  const id=uid();if(!id)return null;
+  const r=await db().from('concept_mastery').select('mastery,updated_at,concepts(title)').eq('user_id',id).order('mastery',{ascending:true}).limit(200);
+  if(r.error)throw r.error;
+  const rows=(r.data||[]).map(x=>({t:niceConcept(x.concepts&&x.concepts.title),m:Math.round(Number(x.mastery)||0),u:x.updated_at||''})).filter(x=>x.t&&!/^source page references$/i.test(x.t));
+  if(!rows.length)return 'I don\'t have any quiz results to measure yet. Attach a resource with **+** and ask me to **quiz you**, and I\'ll show your weak and strong areas right after.';
+  const weak=rows.filter(x=>x.m<70).sort((a,b)=>a.m-b.m||String(b.u).localeCompare(String(a.u)));
+  const strong=rows.filter(x=>x.m>=80).sort((a,b)=>b.m-a.m||String(b.u).localeCompare(String(a.u)));
+  const mid=rows.filter(x=>x.m>=70&&x.m<80);
+  const li=x=>'- '+x.t+' — **'+x.m+'%**';
+  let out='';
+  out+='**Weak areas** (below 70%)\n'+(weak.length?weak.slice(0,6).map(li).join('\n'):'- None right now. Nice!')+'\n\n';
+  if(mid.length)out+='**Getting there** (70–79%)\n'+mid.slice(0,4).map(li).join('\n')+'\n\n';
+  out+='**Strong areas** (80% and above)\n'+(strong.length?strong.slice(0,6).map(li).join('\n'):'- None yet. Score 80% or more on a topic to see it here.')+'\n\n';
+  out+=weak.length?'**What to do next:** start with **'+weak[0].t+'**. Attach that resource with **+** and ask me to **quiz you** on it; your score updates right after.':'**What to do next:** keep it up. Try a harder quiz on a new resource to find your next weak spot.';
+  return out;
+}
 async function askAgent(text){
+  if(WEAKSTRONG_RE.test(text)&&!PLAN_RE.test(text)){
+    const th0=addThinking('Looking at your learning data…');
+    try{const out=await weakStrongFromDb();if(out){await naturalWait(500,900);th0.done();addBot(out,{label:'Your progress'});recordQuestion('lucid_agent');return;}th0.done();}
+    catch(e){th0.done();console.warn('Weak/strong quick answer failed, asking the AI instead:',e&&e.message);}
+  }
   const th=addThinking(PROGRESS_RE.test(text)?'Looking at your learning data…':'Thinking…');
   try{
     const progress=PROGRESS_RE.test(text);

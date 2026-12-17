@@ -229,7 +229,56 @@ async function weakStrongFromDb(){
   out+=weak.length?'**What to do next:** start with **'+weak[0].t+'**. Attach that resource with **+** and ask me to **quiz you** on it; your score updates right after.':'**What to do next:** keep it up. Try a harder quiz on a new resource to find your next weak spot.';
   return out;
 }
+// 2026-12-17: "How am I doing?" gets a clean progress card straight from the database (XP, streak, quizzes, mastery).
+const HOWDOING_RE=/\b(how am i doing|how('?m| am) i doing|my progress|progress (report|summary|so far)|summari[sz]e my progress|summary of my progress|how('?s| is) my progress|meri progress|mera progress|kaisa chal raha)\b/i;
+async function progressCardFromDb(){
+  const id=uid();if(!id)return null;
+  const [xr,qr,mr]=await Promise.all([
+    db().from('user_xp').select('xp,level,streak_days,best_streak,last_active_date').eq('user_id',id).maybeSingle(),
+    db().from('quiz_attempts').select('score,max_score,completed_at,skipped').eq('user_id',id).not('completed_at','is',null).limit(1000),
+    db().from('concept_mastery').select('mastery,updated_at,concepts(title)').eq('user_id',id).order('mastery',{ascending:true}).limit(200)
+  ]);
+  if(xr.error||qr.error||mr.error)throw (xr.error||qr.error||mr.error);
+  const x=xr.data||{};const att=(qr.data||[]).filter(a=>!a.skipped);
+  let pts=0,max=0;att.forEach(a=>{if(Number(a.max_score)>0){pts+=Number(a.score)||0;max+=Number(a.max_score);}});
+  const weekAgo=Date.now()-7*86400000;const week=att.filter(a=>new Date(a.completed_at).getTime()>=weekAgo).length;
+  let streak=Number(x.streak_days)||0;
+  if(x.last_active_date){const d=new Date(x.last_active_date+'T00:00:00'),t=new Date();t.setHours(0,0,0,0);if((t-d)/86400000>1)streak=0;}
+  const rows=(mr.data||[]).map(r=>({t:niceConcept(r.concepts&&r.concepts.title),m:Math.round(Number(r.mastery)||0)})).filter(r=>r.t&&!/^source page references$/i.test(r.t));
+  const weak=rows.filter(r=>r.m<70).sort((a,b)=>a.m-b.m).slice(0,3);
+  const strong=rows.filter(r=>r.m>=80).sort((a,b)=>b.m-a.m).slice(0,3);
+  let out='**Overview**\n';
+  out+='- XP: **'+(Number(x.xp)||0)+'** · Level **'+(Number(x.level)||1)+'**\n';
+  out+='- Streak: **'+streak+' day'+(streak===1?'':'s')+'**'+(Number(x.best_streak)?' (best '+x.best_streak+')':'')+'\n';
+  out+='- Quizzes completed: **'+att.length+'**'+(week?' ('+week+' this week)':'')+(max?' · accuracy **'+Math.round(pts/max*100)+'%**':'')+'\n\n';
+  if(rows.length){
+    out+='**Needs work**\n'+(weak.length?weak.map(r=>'- '+r.t+' — **'+r.m+'%**').join('\n'):'- Nothing below 70% right now.')+'\n\n';
+    out+='**Going well**\n'+(strong.length?strong.map(r=>'- '+r.t+' — **'+r.m+'%**').join('\n'):'- Score 80% or more on a topic to see it here.')+'\n\n';
+    out+=weak.length?'**Next step:** quiz yourself on **'+weak[0].t+'**. Attach it with **+** and say "quiz me".':'**Next step:** try a quiz on a new resource to find your next weak spot.';
+  }else out+='**Next step:** attach a resource with **+** and ask me to **quiz you**. Your weak and strong areas show up right after.';
+  return out;
+}
+// 2026-12-17: general questions (nothing attached, not about the learner) are answered normally by the AI Guide
+// (Gemini, then Groq) instead of being steered to the learner's data.
+const PERSONAL_RE=/\b(my|me|i|mine|am i|mera|meri|mere|mujhe)\b/i;
+async function askGeneral(text){
+  const th=addThinking('Thinking…');
+  try{
+    const data=await window.invokeLucidFunction('ai-guide',{question:text,style:'clear, direct and well formatted. This is a general question with no resource attached, so answer it directly from general knowledge without mentioning missing excerpts.',resource_id:null,video_context:null,current_page:1,history:history()});
+    const out=data&&data.text;th.done();
+    if(!out)return false;
+    addBot(out);recordQuestion('lucid_agent');return true;
+  }catch(e){th.done();console.warn('General answer failed, using Lucid Agent instead:',e&&e.message);return false;}
+}
 async function askAgent(text){
+  if(HOWDOING_RE.test(text)&&!PLAN_RE.test(text)&&!WEAKSTRONG_RE.test(text)){
+    const thp=addThinking('Looking at your learning data…');
+    try{const out=await progressCardFromDb();if(out){await naturalWait(500,900);thp.done();addBot(out,{label:'Your progress'});recordQuestion('lucid_agent');return;}thp.done();}
+    catch(e){thp.done();console.warn('Progress card failed, asking the AI instead:',e&&e.message);}
+  }
+  if(!(PROGRESS_RE.test(text)&&PERSONAL_RE.test(text))&&!PLAN_RE.test(text)&&!WEAKSTRONG_RE.test(text)&&!HOWDOING_RE.test(text)){
+    if(await askGeneral(text))return;
+  }
   if(WEAKSTRONG_RE.test(text)&&!PLAN_RE.test(text)){
     const th0=addThinking('Looking at your learning data…');
     try{const out=await weakStrongFromDb();if(out){await naturalWait(500,900);th0.done();addBot(out,{label:'Your progress'});recordQuestion('lucid_agent');return;}th0.done();}
